@@ -2647,10 +2647,11 @@
     }
     if (!innerMatch) return null;
 
-    // Climb to nearest logical single-tour row/card container
-    const structuralParent = innerMatch.closest(
-      'tr:not([class*="header" i]), [role="row"]:not([role="columnheader" i]), li, [class*="card" i], [class*="row" i], [class*="trip" i], [class*="tour" i]'
-    );
+    // Climb to nearest logical single-tour row/card container (skipping the inline ID span/link itself)
+    const startClimb = innerMatch.parentElement || innerMatch;
+    const structuralParent =
+      startClimb.closest('tr:not([class*="header" i]), [role="row"]:not([role="columnheader" i]), li[class*="card" i], [class*="awsui-cards-card" i]') ||
+      startClimb.closest('[class*="trip-card" i], [class*="tour-card" i], [class*="block-tour" i], [class*="row" i], [class*="card" i]');
     if (structuralParent && !isIgnoredNode(structuralParent)) {
       const pTxt = (structuralParent.innerText || structuralParent.textContent || "").toUpperCase();
       const bIds = pTxt.match(/\bB-[A-Z0-9]{9}\b/g) || [];
