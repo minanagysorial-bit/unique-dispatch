@@ -23,6 +23,7 @@ export async function OPTIONS() {
 }
 
 export async function GET() {
+  await portalDb.ensureRemoteHydrated();
   return NextResponse.json(
     {
       status: "online",
@@ -94,12 +95,15 @@ export async function POST(req: Request) {
       );
     }
 
+    await portalDb.ensureRemoteHydrated();
+
     // If explicit clear requested
     if (payload?.mode === "clear" || payload?.action === "clear") {
       const actor = portalSession
         ? { id: portalSession.userId, name: portalSession.name, role: portalSession.role }
         : { id: "api-sync", name: "Relay Extension", role: "super_admin" };
       const result = portalDb.clearAllLoads(actor);
+      await portalDb.flushRemote();
       return NextResponse.json(
         { success: true, message: `Purged ${result.deletedCount} loads from operations board.`, result },
         { headers: corsHeaders }
@@ -121,6 +125,7 @@ export async function POST(req: Request) {
       },
       "Amazon Relay Extension Sync"
     );
+    await portalDb.flushRemote();
 
     const removedMsg = result.removed ? `, ${result.removed} phantom loads pruned` : "";
     return NextResponse.json(

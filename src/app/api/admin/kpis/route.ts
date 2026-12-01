@@ -16,6 +16,7 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden: Super Admin access required" }, { status: 403 });
     }
 
+    await portalDb.ensureRemoteHydrated();
     const kpis = portalDb.getDispatcherKpis();
     const allLoads = portalDb.getLoads();
     const openIncidents = portalDb.getIncidents("open").length + portalDb.getIncidents("under_investigation").length;

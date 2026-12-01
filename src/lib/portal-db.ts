@@ -338,6 +338,47 @@ let handovers: ShiftHandover[] = initialData.handovers || [...SEED_HANDOVERS];
 let auditLogs: AuditLog[] = initialData.auditLogs || [...SEED_AUDIT_LOGS];
 if (initialData.syncMeta) syncMeta = initialData.syncMeta;
 
+let lastLoadedMtimeMs = 0;
+
+function applySnapshot(parsed: Partial<PersistedStorage>): void {
+  if (Array.isArray(parsed.users) && parsed.users.length > 0) users = parsed.users;
+  if (Array.isArray(parsed.shifts) && parsed.shifts.length > 0) shifts = parsed.shifts;
+  if (Array.isArray(parsed.loads)) loads = parsed.loads.map(enrichRelayTour);
+  if (Array.isArray(parsed.incidents)) incidents = parsed.incidents;
+  if (Array.isArray(parsed.messages)) messages = parsed.messages;
+  if (Array.isArray(parsed.handovers)) handovers = parsed.handovers;
+  if (Array.isArray(parsed.auditLogs)) auditLogs = parsed.auditLogs;
+  if (parsed.syncMeta) syncMeta = parsed.syncMeta;
+}
+
+function syncFromDiskIfUpdated(): void {
+  try {
+    const candidate = fs.existsSync(TMP_STORAGE_FILE)
+      ? TMP_STORAGE_FILE
+      : fs.existsSync(STORAGE_FILE)
+      ? STORAGE_FILE
+      : null;
+    if (!candidate) return;
+    const stat = fs.statSync(candidate);
+    if (stat.mtimeMs > lastLoadedMtimeMs) {
+      const raw = fs.readFileSync(candidate, "utf-8");
+      if (raw && raw.trim()) {
+        const parsed = JSON.parse(raw);
+        applySnapshot(parsed);
+        lastLoadedMtimeMs = stat.mtimeMs;
+      }
+    }
+  } catch (e) {}
+}
+
+function getRemoteKvConfig(): { url: string; token: string } | null {
+  const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/$/, "");
+  const token = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  return url && token ? { url, token } : null;
+}
+
+const REMOTE_KV_KEY = "unique_dispatch:portal_storage_v1";
+
 function persist(): void {
   const dataToSave: PersistedStorage = {
     users,
@@ -354,6 +395,7 @@ function persist(): void {
   // 1. Always write to /tmp on serverless environments
   try {
     fs.writeFileSync(TMP_STORAGE_FILE, json, "utf-8");
+    lastLoadedMtimeMs = fs.statSync(TMP_STORAGE_FILE).mtimeMs;
   } catch (e) {}
 
   // 2. Also try writing to local data dir if permitted
@@ -362,6 +404,7 @@ function persist(): void {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     fs.writeFileSync(STORAGE_FILE, json, "utf-8");
+    lastLoadedMtimeMs = Math.max(lastLoadedMtimeMs, fs.statSync(STORAGE_FILE).mtimeMs);
   } catch (err) {
     // Ignore read-only fs on serverless
   }
@@ -369,8 +412,59 @@ function persist(): void {
 
 // DB Operations
 export const portalDb = {
+  /** Hydrate in-memory state from shared remote KV (if configured on Vercel) or newer /tmp file */
+  ensureRemoteHydrated: async (): Promise<void> => {
+    syncFromDiskIfUpdated();
+    const kv = getRemoteKvConfig();
+    if (!kv) return;
+    try {
+      const res = await fetch(`${kv.url}/get/${REMOTE_KV_KEY}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body && typeof body.result === "string" && body.result.trim()) {
+        const parsed = JSON.parse(body.result);
+        applySnapshot(parsed);
+        persist();
+      }
+    } catch (e) {
+      console.warn("Remote KV hydrate fallback to local storage:", e);
+    }
+  },
+
+  /** Flush current state to shared remote KV (if configured on Vercel) */
+  flushRemote: async (): Promise<void> => {
+    const kv = getRemoteKvConfig();
+    if (!kv) return;
+    try {
+      const payload = JSON.stringify({
+        users,
+        shifts,
+        loads,
+        incidents,
+        messages,
+        handovers,
+        auditLogs,
+        syncMeta,
+      });
+      await fetch(`${kv.url}/set/${REMOTE_KV_KEY}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${kv.token}`,
+          "Content-Type": "application/json",
+        },
+        body: payload,
+      });
+    } catch (e) {
+      console.warn("Remote KV flush warning:", e);
+    }
+  },
+
   // Sync Health
   getSyncHealth: () => {
+    syncFromDiskIfUpdated();
     const activeLoads = loads.filter((l) => l.status !== "delivered" && l.status !== "cancelled");
     const relayLoads = activeLoads.filter((l) => l.source === "amazon_relay");
     const hasSyncedRecently = Boolean(
@@ -542,6 +636,7 @@ export const portalDb = {
     criticalOnly?: boolean;
     sort?: "screen" | "pickup" | "rate" | "status" | string;
   }): Load[] => {
+    syncFromDiskIfUpdated();
     let result = loads.map(enrichRelayTour);
 
     if (filters?.shift && filters.shift !== "all") {
@@ -557,7 +652,13 @@ export const portalDb = {
     }
 
     if (filters?.criticalOnly) {
-      result = result.filter((l) => l.isCriticalAlert || l.hasActiveIncident);
+      result = result.filter(
+        (l) =>
+          l.isCriticalAlert ||
+          l.hasActiveIncident ||
+          l.status === "delayed" ||
+          l.status === "critical_alert"
+      );
     }
 
     if (filters?.search) {

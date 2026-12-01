@@ -12,6 +12,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    await portalDb.ensureRemoteHydrated();
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || undefined;
     const shift = (searchParams.get("shift") as any) || undefined;
@@ -119,6 +120,7 @@ export async function POST(req: Request) {
       actor
     );
 
+    await portalDb.flushRemote();
     return NextResponse.json({ success: true, load });
   } catch (error: any) {
     console.error("POST /api/loads error:", error);

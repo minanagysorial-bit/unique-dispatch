@@ -4,6 +4,14 @@ import { cookies } from "next/headers";
 import { parseSessionToken, PORTAL_SESSION_COOKIE } from "@/lib/auth-utils";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
+  const session = token ? parseSessionToken(token) : null;
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  await portalDb.ensureRemoteHydrated();
   const { id } = await params;
   const load = portalDb.getLoadById(id);
 
@@ -23,8 +31,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const cookieStore = await cookies();
     const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
     const session = token ? parseSessionToken(token) : null;
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-    const actor = session ? { id: session.userId, name: session.name, role: session.role } : { id: "system", name: "Dispatcher Ops", role: "dispatcher" };
+    await portalDb.ensureRemoteHydrated();
+    const actor = { id: session.userId, name: session.name, role: session.role };
 
     const body = await req.json();
 
@@ -44,6 +56,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "Load not found" }, { status: 404 });
     }
 
+    await portalDb.flushRemote();
     return NextResponse.json({ success: true, load: updated });
   } catch (error: any) {
     console.error("PATCH /api/loads/[id] error:", error);
@@ -68,6 +81,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: "Load not found" }, { status: 404 });
     }
 
+    await portalDb.flushRemote();
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: "Failed to delete load" }, { status: 500 });
