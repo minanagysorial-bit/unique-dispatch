@@ -21,8 +21,12 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  // 2. Only protect /portal/admin and /portal/dispatcher
-  if (pathname.startsWith("/portal/admin") || pathname.startsWith("/portal/dispatcher")) {
+  // 2. Only protect /portal/admin, /portal/dispatcher, and /portal/data-table
+  if (
+    pathname.startsWith("/portal/admin") ||
+    pathname.startsWith("/portal/dispatcher") ||
+    pathname.startsWith("/portal/data-table")
+  ) {
     const token = req.cookies.get(PORTAL_SESSION_COOKIE)?.value;
 
     if (!token) {
@@ -55,5 +59,10 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/portal/admin/:path*", "/portal/dispatcher/:path*", "/api/:path*"],
+  matcher: [
+    "/portal/admin/:path*",
+    "/portal/dispatcher/:path*",
+    "/portal/data-table/:path*",
+    "/api/:path*",
+  ],
 };

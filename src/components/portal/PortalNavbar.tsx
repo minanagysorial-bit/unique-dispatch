@@ -116,6 +116,12 @@ export default function PortalNavbar({
       roles: ["dispatcher", "super_admin"],
     },
     {
+      name: "Data Table",
+      href: "/portal/data-table",
+      icon: FileSpreadsheet,
+      roles: ["dispatcher", "super_admin"],
+    },
+    {
       name: "Super Admin Hub",
       href: "/portal/admin",
       icon: LayoutDashboard,
