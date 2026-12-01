@@ -8,9 +8,9 @@
   "use strict";
 
   window.__ud_content_script_initialized = true;
-  window.__ud_version = "3.3.0";
+  window.__ud_version = "3.4.0";
 
-  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.3 Active in frame:", window.location.href);
+  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.4 Active in frame:", window.location.href);
 
   const capturedApiToursMap = new Map();
   const masterToursMap = new Map();
@@ -46,6 +46,7 @@
   let activeDateMode = "single"; // 'single' or 'range'
   let searchQuery = "";
   let isSidebarCollapsed = false;
+  let isAllLoadsExpanded = false; // Keep focus strictly on Action Required by default
   let autoSyncEnabled = true;
   let currentTheme = "light"; // 'light' (default matching competitor) or 'dark'
   let currentPanelWidth = 380; // 380 (standard) or 460 (wide)
@@ -1922,7 +1923,7 @@
           <span style="font-size:18px;">🚚</span>
           <div>
             <div style="font-weight:900; font-size:12px; color:#ea580c; letter-spacing:0.4px;">UNIQUE DISPATCH</div>
-            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.3</div>
+            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.4</div>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
@@ -1987,106 +1988,96 @@
         </div>
       </div>
 
-      <!-- Scrollable Main Content -->
-      <div id="ud-panel-scrollable" style="flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px;">
+      <!-- Scrollable Main Content (Action-First Minimal Layout) -->
+      <div id="ud-panel-scrollable" style="flex:1; overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:10px;">
         
-        <!-- Live Operational Status Banner -->
+        <!-- 1. Compact Operational Status Banner -->
         <div id="ud-ops-status-container"></div>
 
-        <!-- Date Filtering Bar (Matching Competitor Layout) -->
-        <div style="background:var(--ud-surface); border:1px solid var(--ud-border); border-radius:8px; padding:8px 10px; box-shadow:var(--ud-card-shadow);">
-          <div style="display:flex; gap:6px; margin-bottom:6px;">
-            <button id="ud-date-single-btn" class="ud-btn-hover" style="flex:1; background:#0284c7; color:#fff; border:none; padding:5px 8px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">Single Date</button>
-            <button id="ud-date-range-btn" class="ud-btn-hover" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:1px solid var(--ud-border); padding:5px 8px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Date Range</button>
-          </div>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <input type="date" id="ud-date-picker" style="flex:1; background:var(--ud-input-bg); color:var(--ud-text-primary); border:1px solid var(--ud-border-strong); border-radius:6px; padding:5px 8px; font-size:10px; font-family:inherit;">
-            <button id="ud-date-today-btn" class="ud-btn-hover" style="background:#0284c7; color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">Today</button>
-            <button id="ud-date-clear-btn" class="ud-btn-hover" style="background:transparent; color:var(--ud-text-secondary); border:1px solid var(--ud-border); padding:5px 8px; border-radius:6px; font-size:10px; cursor:pointer;" title="Show All Dates">All</button>
-          </div>
-        </div>
-
-        <!-- 6 KPI Counter Cards Grid (Matching Competitor 2x3 Layout) -->
-        <div id="ud-kpi-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <!-- 2. Compact 1-Row Overview Strip (Replaces bulky 8-box grid & date bar) -->
+        <div id="ud-kpi-grid" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px;">
           <!-- Populated dynamically in updateDockedSidebarUI -->
         </div>
 
-        <!-- Big Primary Action Button -->
-        <div>
+        <!-- 3. Slim Sync Bar -->
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--ud-surface); border:1px solid var(--ud-border); border-radius:8px; padding:7px 10px; box-shadow:var(--ud-card-shadow);">
+          <div style="display:flex; flex-direction:column; gap:1px;">
+            <span style="font-size:11px; color:var(--ud-text-primary); font-weight:700;">Auto-Sync: <b id="ud-header-countdown" style="color:#0284c7; font-family:monospace;">30:00</b></span>
+            <span id="ud-autosync-indicator" style="font-size:10px; color:#059669; font-weight:700;">● Every 30m (or Manual)</span>
+          </div>
           <button id="ud-fetch-relay-btn" class="ud-btn-hover" style="
-            width: 100%;
             background: linear-gradient(135deg, #1d4ed8 0%, #0369a1 100%);
             color: #ffffff;
             border: 1px solid #38bdf8;
-            border-radius: 8px;
-            padding: 11px;
-            font-size: 13px;
-            font-weight: 900;
+            border-radius: 7px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 800;
             cursor: pointer;
             display: flex;
             align-items: center;
-            justify-content: center;
-            gap: 8px;
-            box-shadow: 0 4px 15px rgba(2,132,199,0.35);
+            gap: 5px;
+            white-space: nowrap;
           ">
-            <span>⚡ Fetch & Sync All Loads</span>
+            <span>⚡ Sync Now</span>
           </button>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px; padding:0 3px; font-size:10px; color:var(--ud-text-secondary);">
-            <span>Next Auto-Sync: <b id="ud-header-countdown" style="color:#0284c7; font-family:monospace; font-weight:800;">30:00</b></span>
-            <span id="ud-autosync-indicator" style="color:#059669; font-weight:800;">● Active (Every 30m)</span>
-          </div>
         </div>
 
-        <!-- Audio Gesture Unlock Banner (Shown only when siren is queued before first user gesture) -->
+        <!-- Audio Gesture Unlock Banner (Shown only when sound is queued before first user gesture) -->
         <div id="ud-audio-gesture-banner" style="
           display: none;
           background: #dc2626;
           border: 1px solid #ef4444;
           color: #ffffff;
-          padding: 8px 10px;
-          border-radius: 6px;
-          font-size: 11px;
+          padding: 9px 10px;
+          border-radius: 7px;
+          font-size: 12px;
           font-weight: 800;
           text-align: center;
           cursor: pointer;
           box-shadow: 0 4px 12px rgba(220,38,38,0.35);
           animation: udPulseSiren 1.5s infinite;
         ">
-          🚨 CRITICAL ALERT ACTIVE: Click here to unmute loud siren
+          🔔 ALERT ACTIVE: Click here to enable chime sound
         </div>
 
-        <!-- Urgent Priority Action Queue Section -->
-        <div id="ud-priority-alert-queue" style="display:flex; flex-direction:column; gap:6px;">
+        <!-- 4. PRIORITY ACTION QUEUE (Main Focus Area) -->
+        <div id="ud-priority-alert-queue" style="display:flex; flex-direction:column; gap:8px;">
           <!-- Populated dynamically -->
         </div>
 
-        <!-- Tri-Tab Switcher & Live Search -->
-        <div style="border-top:1px solid var(--ud-border); padding-top:8px;">
-          <div id="ud-tri-tabs" style="display:flex; gap:4px; margin-bottom:8px; background:var(--ud-surface); padding:4px; border-radius:8px; border:1px solid var(--ud-border);">
-            <button data-tab="all" class="ud-tab-btn" style="flex:1; background:#0284c7; color:#fff; border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">All (<span id="ud-tab-count-all">0</span>)</button>
-            <button data-tab="upcoming" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Upcoming (<span id="ud-tab-count-upcoming">0</span>)</button>
-            <button data-tab="in_transit" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Transit (<span id="ud-tab-count-transit">0</span>)</button>
-            <button data-tab="history" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">History (<span id="ud-tab-count-history">0</span>)</button>
-          </div>
+        <!-- 5. Optional Collapsible All-Loads Drawer (Secondary, Collapsed by Default) -->
+        <div style="border-top:1px solid var(--ud-border); padding-top:8px; margin-top:2px;">
+          <button id="ud-all-loads-toggle-btn" type="button" class="ud-btn-hover" style="width:100%; background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-secondary); padding:7px 10px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+            <span>📋 Browse All Tracked Loads (<span id="ud-all-loads-toggle-count">0</span>)</span>
+            <span id="ud-all-loads-toggle-arrow">▾ Show</span>
+          </button>
 
-          <!-- Search Filter Input -->
-          <div style="position:relative; margin-bottom:6px;">
-            <input type="text" id="ud-search-input" placeholder="🔍 Search VRID, Driver, Facility..." style="
-              width: 100%;
-              background: var(--ud-input-bg);
-              color: var(--ud-text-primary);
-              border: 1px solid var(--ud-border-strong);
-              border-radius: 6px;
-              padding: 6px 10px;
-              font-size: 11px;
-              font-family: inherit;
-            ">
-          </div>
-        </div>
+          <div id="ud-all-loads-drawer" style="display:none; margin-top:8px;">
+            <div id="ud-tri-tabs" style="display:flex; gap:4px; margin-bottom:8px; background:var(--ud-surface); padding:4px; border-radius:8px; border:1px solid var(--ud-border);">
+              <button data-tab="all" class="ud-tab-btn" style="flex:1; background:#0284c7; color:#fff; border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">All (<span id="ud-tab-count-all">0</span>)</button>
+              <button data-tab="upcoming" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Upcoming (<span id="ud-tab-count-upcoming">0</span>)</button>
+              <button data-tab="in_transit" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Transit (<span id="ud-tab-count-transit">0</span>)</button>
+              <button data-tab="history" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">History (<span id="ud-tab-count-history">0</span>)</button>
+            </div>
 
-        <!-- Tours List Cards -->
-        <div id="ud-tours-list-container" style="display:flex; flex-direction:column; gap:6px;">
-          <!-- Rendered in updateDockedSidebarUI -->
+            <div style="position:relative; margin-bottom:6px;">
+              <input type="text" id="ud-search-input" placeholder="🔍 Search VRID, Driver, Facility..." style="
+                width: 100%;
+                background: var(--ud-input-bg);
+                color: var(--ud-text-primary);
+                border: 1px solid var(--ud-border-strong);
+                border-radius: 6px;
+                padding: 7px 10px;
+                font-size: 12px;
+                font-family: inherit;
+              ">
+            </div>
+
+            <div id="ud-tours-list-container" style="display:flex; flex-direction:column; gap:6px;">
+              <!-- Rendered in updateDockedSidebarUI -->
+            </div>
+          </div>
         </div>
 
       </div>
@@ -2188,11 +2179,9 @@
     const fetchBtn = document.getElementById("ud-fetch-relay-btn");
     const expandBtn = document.getElementById("ud-expand-all-btn");
     const replaceBtn = document.getElementById("ud-replace-all-btn");
-    const datePicker = document.getElementById("ud-date-picker");
-    const todayBtn = document.getElementById("ud-date-today-btn");
-    const clearDateBtn = document.getElementById("ud-date-clear-btn");
-    const dateSingleBtn = document.getElementById("ud-date-single-btn");
-    const dateRangeBtn = document.getElementById("ud-date-range-btn");
+    const allLoadsToggleBtn = document.getElementById("ud-all-loads-toggle-btn");
+    const allLoadsDrawer = document.getElementById("ud-all-loads-drawer");
+    const allLoadsToggleArrow = document.getElementById("ud-all-loads-toggle-arrow");
     const searchInput = document.getElementById("ud-search-input");
     const tabBtns = document.querySelectorAll(".ud-tab-btn");
 
@@ -2357,45 +2346,16 @@
       });
     }
 
-    if (datePicker) {
-      datePicker.addEventListener("change", (e) => {
-        activeDateFilter = e.target.value;
-        updateDockedSidebarUI();
-      });
-    }
-
-    if (todayBtn) {
-      todayBtn.addEventListener("click", () => {
-        const todayStr = new Date().toISOString().split("T")[0];
-        activeDateFilter = todayStr;
-        if (datePicker) datePicker.value = todayStr;
-        updateDockedSidebarUI();
-      });
-    }
-
-    if (clearDateBtn) {
-      clearDateBtn.addEventListener("click", () => {
-        activeDateFilter = "";
-        if (datePicker) datePicker.value = "";
-        updateDockedSidebarUI();
-      });
-    }
-
-    if (dateSingleBtn && dateRangeBtn) {
-      dateSingleBtn.addEventListener("click", () => {
-        activeDateMode = "single";
-        dateSingleBtn.style.background = "#0284c7";
-        dateSingleBtn.style.color = "#fff";
-        dateRangeBtn.style.background = "transparent";
-        dateRangeBtn.style.color = "var(--ud-text-secondary)";
-      });
-      dateRangeBtn.addEventListener("click", () => {
-        activeDateMode = "range";
-        dateRangeBtn.style.background = "#0284c7";
-        dateRangeBtn.style.color = "#fff";
-        dateSingleBtn.style.background = "transparent";
-        dateSingleBtn.style.color = "var(--ud-text-secondary)";
-        showToast("Date Range filter mode active.");
+    if (allLoadsToggleBtn && allLoadsDrawer) {
+      allLoadsToggleBtn.addEventListener("click", () => {
+        isAllLoadsExpanded = !isAllLoadsExpanded;
+        allLoadsDrawer.style.display = isAllLoadsExpanded ? "block" : "none";
+        if (allLoadsToggleArrow) {
+          allLoadsToggleArrow.innerText = isAllLoadsExpanded ? "▴ Hide" : "▾ Show";
+        }
+        if (isAllLoadsExpanded) {
+          renderToursList();
+        }
       });
     }
 
@@ -2432,48 +2392,48 @@
     const { evaluated, stats } = evaluateTourPriorities(latestOrderedTours);
     siren.updatePendingUiBanner();
 
-    // 1. Operational Status Banner
+    // 1. Operational Status Banner (Clear Summary & Larger Font)
     const statusContainer = document.getElementById("ud-ops-status-container");
     if (statusContainer) {
       if (stats.unacknowledgedAlerts > 0) {
-        const sirenStatusLabel = userGestureDetected ? "SIREN ACTIVE" : "SIREN QUEUED (CLICK TO UNMUTE)";
+        const sirenStatusLabel = userGestureDetected ? "ALERT ACTIVE" : "ALERT QUEUED (CLICK TO ENABLE SOUND)";
         const sirenSubText = userGestureDetected
-          ? "Continuous alarm playing until dispatcher acknowledges all pending alerts."
-          : "Audio is queued. Click anywhere or on the banner to enable audible siren!";
+          ? "Calm chime active until you acknowledge all pending issues."
+          : "Click anywhere or on the banner to enable alert chime.";
         statusContainer.innerHTML = `
-          <div style="background:#dc2626; border:1px solid #ef4444; border-radius:8px; padding:10px 12px; animation: udPulseSiren 1.5s infinite; color:#ffffff; box-shadow: 0 4px 12px rgba(220,38,38,0.35);">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div style="font-weight:900; font-size:11px; display:flex; align-items:center; gap:6px;">
-                <span>🚨</span>
-                <span>${sirenStatusLabel} • ${stats.unacknowledgedAlerts} ACTION ALERT(S)</span>
+          <div style="background:#dc2626; border:1px solid #ef4444; border-radius:8px; padding:10px 12px; animation: udPulseSiren 1.8s infinite; color:#ffffff; box-shadow: 0 4px 12px rgba(220,38,38,0.3);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <div style="font-weight:900; font-size:12px; display:flex; align-items:center; gap:6px;">
+                <span>🔔</span>
+                <span>${sirenStatusLabel} • ${stats.unacknowledgedAlerts} ISSUE(S)</span>
               </div>
-              <button id="ud-silence-all-btn" class="ud-btn-hover" style="background:#ffffff; color:#dc2626; border:none; padding:4px 9px; border-radius:5px; font-size:9px; font-weight:900; cursor:pointer;">✓ Silence All</button>
+              <button id="ud-silence-all-btn" class="ud-btn-hover" style="background:#ffffff; color:#dc2626; border:none; padding:5px 10px; border-radius:6px; font-size:10px; font-weight:900; cursor:pointer; white-space:nowrap;">✓ Silence All</button>
             </div>
-            <div style="font-size:9px; color:#fee2e2; margin-top:3px;">${sirenSubText}</div>
+            <div style="font-size:10px; color:#fee2e2; margin-top:4px; line-height:1.35;">${sirenSubText}</div>
           </div>
         `;
         const silenceBtn = document.getElementById("ud-silence-all-btn");
         if (silenceBtn) silenceBtn.addEventListener("click", silenceAndAcknowledgeAll);
       } else if (stats.actionRequired > 0) {
         statusContainer.innerHTML = `
-          <div style="background:rgba(217,119,6,0.12); border:1px solid #f59e0b; border-radius:8px; padding:8px 12px; color:#d97706;">
-            <div style="font-weight:800; font-size:11px; display:flex; align-items:center; gap:6px;">
+          <div style="background:rgba(217,119,6,0.12); border:1px solid #f59e0b; border-radius:8px; padding:9px 12px; color:#d97706;">
+            <div style="font-weight:800; font-size:12px; display:flex; align-items:center; gap:6px;">
               <span>⚠️</span>
-              <span>${stats.actionRequired} Alert(s) Monitored • Siren Silenced</span>
+              <span>${stats.actionRequired} Issue(s) Acknowledged • Monitoring</span>
             </div>
           </div>
         `;
       } else {
         statusContainer.innerHTML = `
-          <div style="background:rgba(5,150,105,0.1); border:1px solid rgba(5,150,105,0.3); border-radius:8px; padding:10px 12px; color:#059669; text-align:center;">
-            <div style="font-weight:900; font-size:11px;">🟢 All Nominal • Everything Under Control</div>
-            <div style="font-size:9px; color:#10b981; margin-top:2px;">${stats.totalLoads} total loads tracked across all tabs with zero active disruptions.</div>
+          <div style="background:rgba(5,150,105,0.1); border:1px solid rgba(5,150,105,0.3); border-radius:8px; padding:10px 12px; color:#059669;">
+            <div style="font-weight:900; font-size:12px;">🟢 Everything Under Control</div>
+            <div style="font-size:11px; color:#10b981; margin-top:3px;">${stats.plannedUpcoming} Upcoming • ${stats.inTransit} In Transit • Zero actions needed.</div>
           </div>
         `;
       }
     }
 
-    // 2. KPI Cards Grid (8 Cards: Total Loads, Action Required, In Transit, Upcoming, Checkins, Delivery, Delays, History)
+    // 2. Compact 1-Row Overview Strip (Action, Transit, Upcoming, Total)
     const kpiGrid = document.getElementById("ud-kpi-grid");
     if (kpiGrid) {
       const isDark = currentTheme === "dark";
@@ -2481,54 +2441,30 @@
       const borderCol = isDark ? "#1e293b" : "#e2e8f0";
       const textCol = isDark ? "#f8fafc" : "#0f172a";
       const subCol = isDark ? "#94a3b8" : "#64748b";
-
       const actionColor = stats.actionRequired > 0 ? "#dc2626" : "#059669";
-      const delayColor = stats.delaysRaised > 0 ? "#dc2626" : subCol;
-      const checkinColor = stats.checkins35h > 0 ? "#d97706" : subCol;
-      const deliveryColor = stats.delivery30m > 0 ? "#0284c7" : subCol;
 
       kpiGrid.innerHTML = `
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${textCol};">${stats.totalLoads}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">Total Loads</div>
+        <div style="background:${cardBg}; border:1px solid ${actionColor}; border-radius:7px; padding:6px 4px; text-align:center;">
+          <div style="font-size:16px; font-weight:900; color:${actionColor}; line-height:1.1;">${stats.actionRequired}</div>
+          <div style="font-size:9px; font-weight:800; color:${actionColor}; text-transform:uppercase; margin-top:2px;">Action</div>
         </div>
-
-        <div style="background:${cardBg}; border:1px solid ${actionColor}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${actionColor};">${stats.actionRequired}</div>
-          <div style="font-size:9px; font-weight:700; color:${actionColor}; text-transform:uppercase; letter-spacing:0.3px;">Action Required</div>
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
+          <div style="font-size:16px; font-weight:900; color:#059669; line-height:1.1;">${stats.inTransit}</div>
+          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Transit</div>
         </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:#059669;">${stats.inTransit}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">In Transit</div>
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
+          <div style="font-size:16px; font-weight:900; color:#0284c7; line-height:1.1;">${stats.plannedUpcoming}</div>
+          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Upcoming</div>
         </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:#0284c7;">${stats.plannedUpcoming}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">Upcoming Loads</div>
-        </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${checkinColor};">${stats.checkins35h}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">${formatDurationShort(pickupAlertMinutes)} Check-ins</div>
-        </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${deliveryColor};">${stats.delivery30m}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">${formatDurationShort(deliveryAlertMinutes)} Delivery</div>
-        </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${delayColor};">${stats.delaysRaised}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">Delays / Late</div>
-        </div>
-
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
-          <div style="font-size:20px; font-weight:900; color:${subCol};">${stats.historyLoads}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">History / Done</div>
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
+          <div style="font-size:16px; font-weight:900; color:${textCol}; line-height:1.1;">${stats.totalLoads}</div>
+          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Total</div>
         </div>
       `;
     }
+
+    const allLoadsToggleCount = document.getElementById("ud-all-loads-toggle-count");
+    if (allLoadsToggleCount) allLoadsToggleCount.innerText = String(stats.totalLoads);
 
     // 3. Tab Counts
     const countAll = document.getElementById("ud-tab-count-all");
@@ -2572,57 +2508,69 @@
     });
 
     if (allAlerts.length === 0) {
-      queue.innerHTML = "";
+      queue.innerHTML = `
+        <div style="background:var(--ud-surface); border:1px dashed var(--ud-border-strong); border-radius:8px; padding:16px 12px; text-align:center;">
+          <div style="font-size:13px; font-weight:800; color:#059669;">✅ No Action Required Right Now</div>
+          <div style="font-size:11px; color:var(--ud-text-secondary); margin-top:4px; line-height:1.4;">All tracked Upcoming and In-Transit loads are outside alert thresholds. You will be notified automatically if attention is needed.</div>
+        </div>
+      `;
       return;
     }
 
     const isDark = currentTheme === "dark";
 
     queue.innerHTML = `
-      <div style="font-size:10px; font-weight:900; color:#ea580c; text-transform:uppercase; letter-spacing:0.5px; margin-top:4px;">
-        Action Required (${allAlerts.length})
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
+        <span style="font-size:12px; font-weight:900; color:#ea580c; text-transform:uppercase; letter-spacing:0.4px;">
+          Action Required (${allAlerts.length})
+        </span>
+        <span style="font-size:10px; color:var(--ud-text-secondary); font-weight:600;">Click card to locate on Relay</span>
       </div>
     ` + allAlerts.map((alert) => {
       const isAck = alert.isAcknowledged;
       const borderCol = isAck ? (isDark ? "#334155" : "#e2e8f0") : alert.badgeColor;
       const bgCol = isAck ? (isDark ? "#0f172a" : "#ffffff") : alert.badgeBg;
       const titleCol = isDark ? "#f8fafc" : "#0f172a";
-      const descCol = isDark ? "#cbd5e1" : "#475569";
+      const descCol = isDark ? "#cbd5e1" : "#334155";
       const phaseBadge = alert.phase === "upcoming"
-        ? `<span style="background:#0284c7; color:#ffffff; font-size:9px; font-weight:800; padding:1px 5px; border-radius:3px; letter-spacing:0.3px;">UPCOMING</span>`
-        : `<span style="background:#059669; color:#ffffff; font-size:9px; font-weight:800; padding:1px 5px; border-radius:3px; letter-spacing:0.3px;">IN TRANSIT</span>`;
+        ? `<span style="background:#0284c7; color:#ffffff; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; letter-spacing:0.3px;">UPCOMING</span>`
+        : `<span style="background:#059669; color:#ffffff; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; letter-spacing:0.3px;">IN TRANSIT</span>`;
 
       return `
-        <div class="ud-alert-card" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:${bgCol}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:4px; box-shadow:var(--ud-card-shadow); cursor:pointer;" title="Click to locate ${alert.vrid} in Amazon Relay">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="ud-alert-card" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:${bgCol}; border:1.5px solid ${borderCol}; border-radius:9px; padding:11px 12px; display:flex; flex-direction:column; gap:6px; box-shadow:var(--ud-card-shadow); cursor:pointer;" title="Click to locate ${alert.vrid} in Amazon Relay">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               ${phaseBadge}
-              <span style="background:${alert.badgeColor}; color:#ffffff; font-size:9px; font-weight:900; padding:2px 6px; border-radius:4px;">${alert.badgeText}</span>
-              <span style="font-family:monospace; font-weight:900; color:#ea580c; font-size:12px;">${alert.vrid}</span>
+              <span style="background:${alert.badgeColor}; color:#ffffff; font-size:10px; font-weight:900; padding:2px 7px; border-radius:4px;">${alert.badgeText}</span>
             </div>
-            <div style="display:flex; align-items:center; gap:4px;">
-              <button class="ud-locate-btn ud-btn-hover" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:var(--ud-surface); border:1px solid var(--ud-border-strong); color:#ea580c; padding:3px 6px; border-radius:5px; font-size:9px; font-weight:800; cursor:pointer;" title="Highlight this load on Amazon Relay">📍 Locate</button>
+            <div style="display:flex; align-items:center; gap:4px; shrink:0;">
+              <button class="ud-locate-btn ud-btn-hover" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:var(--ud-surface); border:1px solid var(--ud-border-strong); color:#ea580c; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer;" title="Highlight this load on Amazon Relay">📍 Locate</button>
               ${isAck
-                ? `<span style="font-size:9px; font-weight:800; color:#059669; display:flex; align-items:center; gap:3px;">✓ Ack</span>`
-                : `<button class="ud-ack-btn ud-btn-hover" data-key="${alert.key}" style="background:#ea580c; color:#ffffff; border:none; padding:4px 8px; border-radius:5px; font-size:9px; font-weight:900; cursor:pointer;">✓ Acknowledge</button>`
+                ? `<span style="font-size:10px; font-weight:800; color:#059669;">✓ Ack</span>`
+                : `<button class="ud-ack-btn ud-btn-hover" data-key="${alert.key}" style="background:#ea580c; color:#ffffff; border:none; padding:5px 9px; border-radius:5px; font-size:10px; font-weight:900; cursor:pointer;">✓ Done</button>`
               }
             </div>
           </div>
 
-          <div style="font-size:11px; font-weight:800; color:${titleCol};">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span style="font-family:monospace; font-weight:900; color:#ea580c; font-size:14px;">${alert.vrid}</span>
+            <span style="font-size:11px; color:var(--ud-text-secondary); font-weight:700;">${alert.tour.originFacilityCode || alert.tour.originCity} ➔ ${alert.tour.destFacilityCode || alert.tour.destCity}</span>
+          </div>
+
+          <div style="font-size:13px; font-weight:800; color:${titleCol}; line-height:1.3;">
             ${alert.title}
           </div>
 
-          <div style="font-size:10px; color:${descCol}; line-height:1.3;">
+          <div style="font-size:11.5px; color:${descCol}; line-height:1.45;">
             ${alert.desc}
           </div>
 
-          <div style="display:flex; justify-content:space-between; align-items:center; color:var(--ud-text-secondary); font-size:9px; border-top:1px solid var(--ud-border); padding-top:5px; margin-top:2px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; color:var(--ud-text-secondary); font-size:11px; border-top:1px solid var(--ud-border); padding-top:7px; margin-top:2px;">
             <span>Driver: <b style="color:#059669;">${alert.tour.driverName || "Assigned Driver"}</b></span>
-            <div style="display:flex; gap:4px;">
-              <button class="ud-copy-msg-btn ud-btn-hover" data-msg="${encodeURIComponent(alert.suggestedMsg)}" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:#0284c7; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; cursor:pointer;">📋 Copy Msg</button>
-              <a href="https://wa.me/?text=${encodeURIComponent(alert.suggestedMsg)}" target="_blank" class="ud-btn-hover ud-stop-prop" style="background:#059669; color:#ffffff; text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">💬 WhatsApp</a>
-              <a href="tel:${alert.tour.driverPhone || "+15550000000"}" class="ud-btn-hover ud-stop-prop" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-primary); text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">📞 Call</a>
+            <div style="display:flex; gap:5px;">
+              <button class="ud-copy-msg-btn ud-btn-hover" data-msg="${encodeURIComponent(alert.suggestedMsg)}" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:#0284c7; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer;">📋 Copy</button>
+              <a href="https://wa.me/?text=${encodeURIComponent(alert.suggestedMsg)}" target="_blank" class="ud-btn-hover ud-stop-prop" style="background:#059669; color:#ffffff; text-decoration:none; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; display:inline-block;">💬 WhatsApp</a>
+              <a href="tel:${alert.tour.driverPhone || "+15550000000"}" class="ud-btn-hover ud-stop-prop" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-primary); text-decoration:none; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; display:inline-block;">📞 Call</a>
             </div>
           </div>
         </div>
