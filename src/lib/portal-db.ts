@@ -208,8 +208,10 @@ function sanitizePickupTime(pickupTime: string, startsIn?: string): string {
 
 function sanitizeFacilityCode(fac?: string, vrid?: string): string | undefined {
   if (!fac) return undefined;
-  if (vrid && vrid.toUpperCase().includes(fac.toUpperCase())) return "SAT41";
-  return fac;
+  const clean = fac.trim();
+  if (/^11[A-Z0-9]{7}$/i.test(clean) || /^[BTC]-[A-Z0-9]{9}$/i.test(clean)) return undefined;
+  if (vrid && vrid.toUpperCase().includes(clean.toUpperCase())) return "SAT41";
+  return clean;
 }
 
 export function enrichRelayTour(load: Load): Load {
@@ -705,7 +707,11 @@ export const portalDb = {
     return l ? enrichRelayTour(l) : undefined;
   },
 
-  createLoad: (loadData: Omit<Load, "id" | "createdAt" | "updatedAt">, actor?: { id: string; name: string; role: any }): Load => {
+  createLoad: (
+    loadData: Omit<Load, "id" | "createdAt" | "updatedAt">,
+    actor?: { id: string; name: string; role: any },
+    options?: { skipPersist?: boolean }
+  ): Load => {
     const synthesizedStops =
       Array.isArray(loadData.stops) && loadData.stops.length > 0
         ? loadData.stops
@@ -772,11 +778,16 @@ export const portalDb = {
       });
     }
 
-    persist();
+    if (!options?.skipPersist) persist();
     return newLoad;
   },
 
-  updateLoad: (id: string, updates: Partial<Load>, actor?: { id: string; name: string; role: any }): Load | null => {
+  updateLoad: (
+    id: string,
+    updates: Partial<Load>,
+    actor?: { id: string; name: string; role: any },
+    options?: { skipPersist?: boolean }
+  ): Load | null => {
     const idx = loads.findIndex((l) => l.id === id || l.vrid === id);
     if (idx === -1) return null;
 
@@ -806,7 +817,7 @@ export const portalDb = {
       });
     }
 
-    persist();
+    if (!options?.skipPersist) persist();
     return loads[idx];
   },
 
@@ -909,7 +920,7 @@ export const portalDb = {
           distanceMiles: item.distanceMiles || existing.distanceMiles,
           totalStopsCount: finalTotalStopsCount,
           updatedAt: new Date().toISOString(),
-        });
+        }, undefined, { skipPersist: true });
         updated++;
       } else {
         const defaultDispatcher = users.find((u) => u.role === "dispatcher") || users[0];
@@ -960,7 +971,7 @@ export const portalDb = {
           incidentCount: 0,
           screenIndex,
           notes: item.notes || `Ingested via ${payload.source} on ${new Date().toLocaleTimeString()}`,
-        });
+        }, undefined, { skipPersist: true });
         added++;
       }
     });

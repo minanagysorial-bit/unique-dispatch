@@ -683,7 +683,13 @@
     };
 
     // Layer 1: Inspect Sibling DOM Rows and Child Rows directly
-    const isBadFac = (f) => !f || /^(Contract|Starts|Solo|Team|Trailer|Driver|Action|Report|Delay|Drop|Hook|Live|Miles|Hour|Hours|Appointment|CDL|BNSF|UIIA|TWIC|FAST|San|Antonio|Buda|Austin)$/i.test(f);
+    const isBadFac = (f) => {
+      if (!f) return true;
+      const s = String(f).trim();
+      if (/^11[A-Z0-9]{7}$/i.test(s) || /^[BTC]-[A-Z0-9]{9}$/i.test(s)) return true;
+      if (/^\d+(?:mi|h|m|hrs|min|am|pm)?$/i.test(s)) return true;
+      return /^(Contract|Starts|Expires|Solo|Team|Trailer|Driver|Action|Report|Delay|Drop|Hook|Live|Miles|Hour|Hours|Appointment|CDL|BNSF|UIIA|TWIC|FAST|San|Antonio|Buda|Austin|Upcoming|Transit|History|Completed|Cancelled|Bobtail)$/i.test(s);
+    };
 
     const nodesToInspect = [];
     if (Array.isArray(siblingNodes)) nodesToInspect.push(...siblingNodes);
@@ -774,6 +780,7 @@
         const chunk = text.slice(idx, idx + 180);
         const facs = Array.from(chunk.matchAll(/\b([A-Za-z0-9_]{3,24})\b/g))
           .map((m) => m[1])
+          .filter((f) => f.toUpperCase() !== sid)
           .filter((f) => !["CDT", "CST", "EDT", "EST", "PDT", "PST", "MDT", "MST", "UTC"].includes(f.toUpperCase()))
           .filter((f) => !isBadFac(f));
         if (facs.length >= 2) {
@@ -1056,11 +1063,22 @@
     });
 
     for (const el of allIdElements) {
-      // Find the true enclosing TR or Card container, avoiding intermediate item/cell wrappers
-      const row =
-        el.closest('table tbody tr:not([class*="header" i]), table tr:not([class*="header" i]), div[role="row"]:not([role="columnheader" i]), li[class*="awsui-cards-card-item" i], div[class*="awsui_card_" i], [class*="trip-card" i], [class*="tour-card" i], [class*="awsui-table-row" i]') ||
-        el.closest('tr, [role="row"]') ||
-        el.parentElement;
+      // Find the true enclosing TR or Card container (supporting Cloudscape Enhanced cards)
+      const startEl = el.parentElement || el;
+      let row =
+        startEl.closest('table tbody tr:not([class*="header" i]), table tr:not([class*="header" i]), div[role="row"]:not([role="columnheader" i]), li[class*="awsui-cards-card-item" i], div[class*="awsui_card_" i], [class*="trip-card" i], [class*="tour-card" i], [class*="awsui-table-row" i]') ||
+        startEl.closest('tr, [role="row"]');
+      if (!row) {
+        // Climb ancestors until hitting a multi-tour wrapper or page body
+        let cur = startEl;
+        while (cur && cur.parentElement && cur.parentElement !== document.body && cur.parentElement !== document.documentElement) {
+          const pTxt = (cur.parentElement.innerText || cur.parentElement.textContent || "").trim();
+          const bCount = new Set((pTxt.match(/\bB-[A-Za-z0-9]{9}\b/gi) || []).map((x) => x.toUpperCase())).size;
+          if (bCount > 1 || pTxt.length > 2500) break;
+          cur = cur.parentElement;
+        }
+        row = cur;
+      }
       if (row && !seenRowNodes.has(row) && row !== document.body && row !== document.documentElement) {
         seenRowNodes.add(row);
         candidateRows.push(row);
@@ -1312,9 +1330,20 @@
       }
     }
 
-    // 6. Merge found tours into persistent masterToursMap
-    const isTransitPage = window.location.href.includes("in-transit") || window.location.href.includes("IN_TRANSIT");
-    const isUpcomingPage = window.location.href.includes("upcoming") || window.location.href.includes("UPCOMING");
+    // 6. Merge found tours into persistent masterToursMap (check both URL & active Relay tab DOM)
+    const hrefLower = window.location.href.toLowerCase();
+    const activeTabEls = Array.from(
+      document.querySelectorAll('[role="tab"][aria-selected="true"], [aria-current="page"], [class*="tab"][class*="active"], button[aria-pressed="true"]')
+    ).filter((el) => !el.closest?.("#ud-relay-ops-panel"));
+    const activeTabText = activeTabEls.map((el) => (el.innerText || el.textContent || "").toLowerCase()).join(" ");
+
+    const isTransitPage =
+      hrefLower.includes("in-transit") ||
+      hrefLower.includes("in_transit") ||
+      /\bin[\s-]*transit\b/i.test(activeTabText);
+    const isUpcomingPage =
+      hrefLower.includes("upcoming") ||
+      (!isTransitPage && /\bupcoming\b/i.test(activeTabText));
 
     foundTours.forEach((tour) => {
       if (!tour || !tour.vrid) return;
