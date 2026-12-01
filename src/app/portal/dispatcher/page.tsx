@@ -486,7 +486,13 @@ export default function DispatcherOperationsBoardPage() {
 
   // Metrics summary
   const totalActiveLoads = loads.filter((l) => l.status !== "delivered" && l.status !== "cancelled").length;
-  const criticalCount = loads.filter((l) => l.isCriticalAlert || l.hasActiveIncident).length;
+  const criticalCount = loads.filter(
+    (l) =>
+      l.isCriticalAlert ||
+      l.hasActiveIncident ||
+      l.status === "delayed" ||
+      l.status === "critical_alert"
+  ).length;
   const tomorrowScheduledCount = loads.filter((l) => isDateTomorrow(l.pickupTime) && l.status !== "delivered").length;
   const futureScheduledCount = loads.filter((l) => isDateFuture(l.pickupTime) && l.status !== "delivered").length;
   const todayLiveCount = loads.filter(
@@ -502,11 +508,21 @@ export default function DispatcherOperationsBoardPage() {
 
   const pendingPickup3_5h = loads.filter((l) => {
     const hoursToPickup = (new Date(l.pickupTime).getTime() - Date.now()) / (3600 * 1000);
-    return !l.pickupCheckinSent && hoursToPickup <= 3.5 && hoursToPickup >= -4 && l.status !== "delivered";
+    return (
+      !l.pickupCheckinSent &&
+      hoursToPickup <= 3.5 &&
+      hoursToPickup >= -4 &&
+      !["in_transit", "at_delivery", "delivered", "cancelled"].includes(l.status)
+    );
   }).length;
   const pendingDelivery30m = loads.filter((l) => {
     const minsToDelivery = (new Date(l.deliveryTime).getTime() - Date.now()) / (60 * 1000);
-    return !l.deliveryCheckinSent && minsToDelivery <= 30 && minsToDelivery >= -60 && l.status !== "delivered";
+    return (
+      !l.deliveryCheckinSent &&
+      minsToDelivery <= 30 &&
+      minsToDelivery >= -60 &&
+      !["upcoming", "delivered", "cancelled"].includes(l.status)
+    );
   }).length;
 
   // Filtered and Sorted loads by Schedule Scope & Sort Order

@@ -60,15 +60,13 @@ export default function LoadGridCard({
     !load.pickupCheckinSent &&
     diffPickupHours <= 3.5 &&
     diffPickupHours >= -4 &&
-    load.status !== "delivered" &&
-    load.status !== "cancelled";
+    !["in_transit", "at_delivery", "delivered", "cancelled"].includes(load.status);
 
   const is30mDeliveryAlert =
     !load.deliveryCheckinSent &&
     diffDeliveryMins <= 30 &&
     diffDeliveryMins >= -60 &&
-    load.status !== "delivered" &&
-    load.status !== "cancelled";
+    !["upcoming", "delivered", "cancelled"].includes(load.status);
 
   const isCritical =
     load.isCriticalAlert ||

@@ -18,6 +18,7 @@
   let isSyncing = false;
   let pendingDualTabSync = false;
   let pendingDualTabIsManual = false;
+  let pendingDualTabMode = "upsert";
 
   function persistNextSyncTimestamp(ts) {
     nextSyncTimestamp = ts;
@@ -325,15 +326,7 @@
       event.data.tours.forEach((tour) => {
         if (tour && tour.vrid) {
           if (masterToursMap.has(tour.vrid)) {
-            const existing = masterToursMap.get(tour.vrid);
-            masterToursMap.set(tour.vrid, {
-              ...existing,
-              ...tour,
-              status: tour.status || existing.status,
-              driverName: (tour.driverName && tour.driverName !== "Assigned Driver") ? tour.driverName : existing.driverName,
-              stops: (tour.stops && tour.stops.length > (existing.stops ? existing.stops.length : 0)) ? tour.stops : existing.stops,
-              subTrips: (tour.subTrips && tour.subTrips.length > (existing.subTrips ? existing.subTrips.length : 0)) ? tour.subTrips : existing.subTrips,
-            });
+            masterToursMap.set(tour.vrid, mergeTourSafely(masterToursMap.get(tour.vrid), tour));
           } else {
             masterToursMap.set(tour.vrid, tour);
           }
@@ -342,11 +335,13 @@
 
       const shouldSyncNow = pendingDualTabSync;
       const syncManualFlag = pendingDualTabIsManual;
+      const syncMode = pendingDualTabMode || "upsert";
       pendingDualTabSync = false;
       pendingDualTabIsManual = false;
+      pendingDualTabMode = "upsert";
       persistMasterTours(false);
-      if (shouldSyncNow && latestOrderedTours.length > 0) {
-        extractAndSyncAll(syncManualFlag, "upsert");
+      if (shouldSyncNow && masterToursMap.size > 0) {
+        extractAndSyncAll(syncManualFlag, syncMode, true);
       }
     }
   });
@@ -1838,25 +1833,27 @@
   // ==========================================
   // 9. Autonomous Dual-Tab Background Scanner
   // ==========================================
-  function triggerAutonomousDualTabScan(syncAfter = false, isManual = false) {
+  function triggerAutonomousDualTabScan(syncAfter = false, isManual = false, mode = "upsert") {
     if (window.self !== window.top) return; // Only parent frame coordinates
 
     if (syncAfter) {
       pendingDualTabSync = true;
       pendingDualTabIsManual = Boolean(isManual);
+      pendingDualTabMode = mode || "upsert";
     }
 
     const href = window.location.href.toLowerCase();
     const isTransit = href.includes("in-transit");
     const isUpcoming = href.includes("upcoming");
+    const routeRoot = href.includes("/trips") ? "/trips" : "/tours";
 
     let targetPath = "";
     if (isUpcoming) {
-      targetPath = "/tours/in-transit?ref=ud_auto_sync";
+      targetPath = `${routeRoot}/in-transit?ref=ud_auto_sync&t=${Date.now()}`;
     } else if (isTransit) {
-      targetPath = "/tours/upcoming?ref=ud_auto_sync";
+      targetPath = `${routeRoot}/upcoming?ref=ud_auto_sync&t=${Date.now()}`;
     } else {
-      targetPath = "/tours/in-transit?ref=ud_auto_sync";
+      targetPath = `${routeRoot}/in-transit?ref=ud_auto_sync&t=${Date.now()}`;
     }
 
     let frame = document.getElementById("ud-bg-tab-scanner");
@@ -1874,16 +1871,14 @@
     setTimeout(() => {
       try {
         const iframeTours = scanDomForTours();
-        if (iframeTours && iframeTours.length > 0) {
-          window.parent.postMessage(
-            {
-              type: "UD_SYNC_IFRAME_TOURS",
-              tours: iframeTours,
-              url: window.location.href,
-            },
-            "*"
-          );
-        }
+        window.parent.postMessage(
+          {
+            type: "UD_SYNC_IFRAME_TOURS",
+            tours: Array.isArray(iframeTours) ? iframeTours : [],
+            url: window.location.href,
+          },
+          "*"
+        );
       } catch (e) {}
     }, 2800);
   }
@@ -2385,9 +2380,10 @@
       fetchBtn.addEventListener("click", () => {
         persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
         window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
-        showToast("⚡ Fetching loads from both Upcoming and In Transit...");
-        expandAllRelayRows(true).then(() => {
-          triggerAutonomousDualTabScan(true, true);
+        showToast("⚡ Syncing Upcoming & In Transit tours...");
+        expandAllRelayRows(false).then(() => {
+          extractAndSyncAll(true, "upsert");
+          triggerAutonomousDualTabScan(true, true, "upsert");
         });
       });
     }
@@ -2402,8 +2398,10 @@
       replaceBtn.addEventListener("click", () => {
         persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
         window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
+        showToast("🔄 Replacing all portal loads with live Relay data...");
         expandAllRelayRows(false).then(() => {
           extractAndSyncAll(true, "replace_all");
+          triggerAutonomousDualTabScan(true, true, "replace_all");
         });
       });
     }
@@ -2635,7 +2633,23 @@
 
     row.scrollIntoView({ behavior: "smooth", block: "center" });
     row.classList.add("ud-relay-locate-highlight");
-    showToast(`🎯 Located ${vrid} on Amazon Relay!`);
+
+    // Auto-expand the located row if collapsed so the dispatcher immediately sees full stop/sub-trip details
+    try {
+      const expandBtn = row.querySelector(
+        'button[aria-expanded="false"], button[aria-label*="expand" i], button[aria-label*="detail" i], [class*="expand-toggle"], [class*="chevron-right"], svg[data-icon="angle-right"], svg[data-icon="chevron-right"]'
+      );
+      if (expandBtn) {
+        expandBtn.click();
+      } else {
+        const clickableCell = row.querySelector('td:not(:last-child), [role="gridcell"]:not(:last-child)');
+        if (clickableCell && !clickableCell.querySelector("input, select, button, a")) {
+          clickableCell.click();
+        }
+      }
+    } catch (e) {}
+
+    showToast(`🎯 Located ${vrid} & expanded details on Amazon Relay!`);
 
     activeLocateClearTimer = setTimeout(() => {
       row.classList.remove("ud-relay-locate-highlight");
@@ -2652,17 +2666,18 @@
 
     // If tour belongs to another Relay tab (Upcoming vs In Transit vs History), switch to it automatically
     const href = window.location.href.toLowerCase();
+    const routeRoot = href.includes("/trips") ? "/trips" : "/tours";
     let targetPath = "";
     let tabKeywords = [];
 
     if (phaseHint === "in_transit" && !href.includes("in-transit")) {
-      targetPath = "/tours/in-transit";
+      targetPath = `${routeRoot}/in-transit`;
       tabKeywords = ["in transit", "in-transit"];
     } else if (phaseHint === "upcoming" && !href.includes("upcoming")) {
-      targetPath = "/tours/upcoming";
+      targetPath = `${routeRoot}/upcoming`;
       tabKeywords = ["upcoming"];
     } else if (phaseHint === "history" && !href.includes("history")) {
-      targetPath = "/tours/history";
+      targetPath = `${routeRoot}/history`;
       tabKeywords = ["history"];
     }
 
@@ -2816,11 +2831,11 @@
   // ==========================================
   // 13. Extraction & Dispatch Pipeline
   // ==========================================
-  function extractAndSyncAll(isManual = false, mode = "upsert") {
+  function extractAndSyncAll(isManual = false, mode = "upsert", preservePoolOnDualTab = false) {
     if (isSyncing) return;
     isSyncing = true;
 
-    const replacePool = mode === "replace_all";
+    const replacePool = mode === "replace_all" && !preservePoolOnDualTab;
     if (replacePool) {
       masterToursMap.clear();
       try {
@@ -2919,14 +2934,11 @@
     if (request.type === "EXTRACT_NOW") {
       const mode = request.mode || "upsert";
       const isManualReq = request.isManual !== false;
-      if (mode === "replace_all") {
-        capturedApiToursMap.clear();
-        masterToursMap.clear();
-      }
       persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
-      const tours = scanDomForTours();
+      window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
       extractAndSyncAll(isManualReq, mode);
-      sendResponse({ status: "done", count: tours.length, tours: tours });
+      triggerAutonomousDualTabScan(true, isManualReq, mode);
+      sendResponse({ status: "done", count: latestOrderedTours.length, tours: latestOrderedTours });
       return false;
     } else if (request.type === "GET_DETECTED_TOURS") {
       const tours = scanDomForTours();
@@ -2967,6 +2979,11 @@
 
       if (headerCd) headerCd.innerText = timeStr;
       if (launcherCd) launcherCd.innerText = timeStr;
+
+      // Re-evaluate local alert thresholds once per minute (0 network cost) so imminent check-in/delivery alerts fire immediately
+      if (totalSecs > 0 && totalSecs % 60 === 0 && latestOrderedTours.length > 0) {
+        updateDockedSidebarUI();
+      }
 
       if (remainingMs <= 0) {
         persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
