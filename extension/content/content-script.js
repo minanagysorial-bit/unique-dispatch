@@ -17,6 +17,22 @@
   let latestOrderedTours = [];
   let isSyncing = false;
   let debounceScanTimer = null;
+  let portalSyncDebounceTimer = null;
+  let lastClientPortalSyncAt = 0;
+  const CLIENT_AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000; // 5-min minimum gap between background portal uploads
+
+  function scheduleRemotePortalSync() {
+    if (portalSyncDebounceTimer) clearTimeout(portalSyncDebounceTimer);
+    portalSyncDebounceTimer = setTimeout(() => {
+      if (!isExtensionValid() || !autoSyncEnabled) return;
+      const now = Date.now();
+      if (now - lastClientPortalSyncAt < CLIENT_AUTO_SYNC_COOLDOWN_MS) return;
+      if (latestOrderedTours.length > 0) {
+        lastClientPortalSyncAt = now;
+        extractAndSyncAll(false, "upsert");
+      }
+    }, 4000);
+  }
 
   let acknowledgedAlertKeys = new Set();
   let evaluatedTourResults = [];
@@ -155,7 +171,7 @@
           updateDockedSidebarUI();
         }
         if (triggerSync && latestOrderedTours.length > 0) {
-          extractAndSyncAll(false, "upsert");
+          scheduleRemotePortalSync();
         }
       });
     } catch (e) {}
@@ -2701,6 +2717,7 @@
       updateDockedSidebarUI();
       triggerAutonomousDualTabScan();
       if (tours.length > 0) {
+        lastClientPortalSyncAt = Date.now();
         extractAndSyncAll(false, "upsert");
       }
     } catch (e) {}
@@ -2717,7 +2734,7 @@
     startCountdownTimer();
     triggerAutonomousDualTabScan();
     if (tours.length > 0) {
-      extractAndSyncAll(false, "upsert");
+      scheduleRemotePortalSync();
     }
   }, 400);
 
@@ -2727,7 +2744,7 @@
     updateDockedSidebarUI();
     triggerAutonomousDualTabScan();
     if (tours.length > 0) {
-      extractAndSyncAll(false, "upsert");
+      scheduleRemotePortalSync();
     }
   }, 2500);
 
@@ -2744,7 +2761,7 @@
     }, 1000);
   });
 
-  // Real-Time Row Expansion & Click Auto-Sync
+  // Real-Time Row Expansion & Local Sidebar Update (throttled remote sync)
   document.addEventListener(
     "click",
     (e) => {
@@ -2759,7 +2776,7 @@
             const tours = scanDomForTours();
             updateDockedSidebarUI();
             if (tours.length > 0) {
-              extractAndSyncAll(false, "upsert");
+              scheduleRemotePortalSync();
             }
           }, 450);
         }

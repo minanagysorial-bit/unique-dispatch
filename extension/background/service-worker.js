@@ -55,8 +55,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-// Last synced payload hash to prevent duplicate network spam
+// Last synced payload hash & timestamp persisted in chrome.storage.local (survives MV3 Service Worker sleep)
 let lastPayloadHash = "";
+let lastPortalSyncAt = 0;
+const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000; // Minimum 5 minutes between automatic background portal POSTs
 
 function simpleHash(str) {
   let hash = 0;
@@ -140,7 +142,12 @@ async function clearAllPortalLoads() {
   }
 
   lastPayloadHash = "";
-  await chrome.storage.local.set({ lastSyncRecord: null });
+  lastPortalSyncAt = 0;
+  await chrome.storage.local.set({
+    lastSyncRecord: null,
+    lastPayloadHash: "",
+    lastPortalSyncAt: 0,
+  });
   chrome.action.setBadgeText({ text: "" });
   return await res.json();
 }
@@ -157,11 +164,15 @@ async function handleRelayToursSync(loads, mode = "upsert", isManual = false) {
     "portalUrl",
     "apiKey",
     "currentShift",
+    "lastPayloadHash",
+    "lastPortalSyncAt",
   ]);
 
   const portalUrl = normalizePortalUrl(config.portalUrl);
   const apiKey = config.apiKey || DEFAULT_CONFIG.apiKey;
   const currentShift = config.currentShift || "morning";
+  const storedHash = config.lastPayloadHash || lastPayloadHash || "";
+  const storedSyncAt = Number(config.lastPortalSyncAt || lastPortalSyncAt || 0);
 
   // Comprehensive signature hashing including sub-trips count, stops, driver, and pickup
   const currentHash = simpleHash(
@@ -178,10 +189,17 @@ async function handleRelayToursSync(loads, mode = "upsert", isManual = false) {
     )
   );
 
-  // NEVER skip if manual sync, replace_all mode, or payload signature changed!
-  if (!isManual && mode !== "replace_all" && currentHash === lastPayloadHash) {
-    console.log("ℹ️ [Unique Dispatch Engine] Payload unchanged, skipping redundant network request.");
-    return { synced: loads.length, unchanged: true };
+  // Skip redundant background uploads if payload hash is unchanged (persisted across SW sleep)
+  // or if an automatic sync already succeeded within the cooldown window.
+  if (!isManual && mode !== "replace_all") {
+    if (currentHash === storedHash) {
+      console.log("ℹ️ [Unique Dispatch Engine] Payload unchanged (persisted hash), skipping redundant network request.");
+      return { synced: loads.length, unchanged: true };
+    }
+    if (storedSyncAt > 0 && Date.now() - storedSyncAt < AUTO_SYNC_COOLDOWN_MS) {
+      console.log("ℹ️ [Unique Dispatch Engine] Auto-sync cooldown active, skipping burst portal upload.");
+      return { synced: loads.length, throttled: true };
+    }
   }
 
   const endpoint = `${portalUrl}/api/loads/sync`;
@@ -210,14 +228,19 @@ async function handleRelayToursSync(loads, mode = "upsert", isManual = false) {
 
   const data = await res.json();
   lastPayloadHash = currentHash;
+  lastPortalSyncAt = Date.now();
 
-  // Save last sync stats
+  // Save last sync stats + persistent deduplication hash
   const syncRecord = {
     lastSyncedAt: new Date().toISOString(),
     totalLoads: loads.length,
     status: "success",
   };
-  await chrome.storage.local.set({ lastSyncRecord: syncRecord });
+  await chrome.storage.local.set({
+    lastSyncRecord: syncRecord,
+    lastPayloadHash: currentHash,
+    lastPortalSyncAt: lastPortalSyncAt,
+  });
 
   // Update Extension Badge
   chrome.action.setBadgeText({ text: String(loads.length) });

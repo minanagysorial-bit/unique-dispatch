@@ -24,7 +24,30 @@ export async function GET(req: Request) {
 
     const syncHealth = portalDb.getSyncHealth();
 
-    return NextResponse.json({ loads, syncHealth });
+    // Lightweight ETag so unchanged polling requests return 304 (0 bytes origin transfer)
+    const maxUpdatedAt = loads.reduce((latest, l) => (l.updatedAt > latest ? l.updatedAt : latest), "");
+    const etag = `"loads-${loads.length}-${maxUpdatedAt}-${syncHealth.lastSyncAt || "none"}-${searchParams.toString()}"`;
+    const ifNoneMatch = req.headers.get("if-none-match");
+
+    if (ifNoneMatch === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          "Cache-Control": "private, no-cache",
+        },
+      });
+    }
+
+    return NextResponse.json(
+      { loads, syncHealth },
+      {
+        headers: {
+          ETag: etag,
+          "Cache-Control": "private, no-cache",
+        },
+      }
+    );
   } catch (error: any) {
     console.error("GET /api/loads error:", error);
     return NextResponse.json({ error: "Failed to fetch loads" }, { status: 500 });

@@ -65,6 +65,7 @@ export default function DispatcherOperationsBoardPage() {
   const [currentShift, setCurrentShift] = useState<ShiftType | "all">("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [actionFilter, setActionFilter] = useState<ActionFilterType>("all");
   const [scheduleScope, setScheduleScope] = useState<ScheduleScopeType>("all");
@@ -75,6 +76,7 @@ export default function DispatcherOperationsBoardPage() {
   const prevCriticalCountRef = useRef<number>(0);
   const prevMilestonesCountRef = useRef<number>(0);
   const isInitialLoadRef = useRef<boolean>(true);
+  const lastFetchTimeRef = useRef<number>(0);
 
   // Modals
   const [isHandoverOpen, setIsHandoverOpen] = useState(false);
@@ -300,13 +302,22 @@ export default function DispatcherOperationsBoardPage() {
     }
   };
 
+  // Debounce search input (350ms) so typing a VRID doesn't fire 10+ API calls
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
   // Fetch Loads
   const fetchLoads = useCallback(async () => {
+    lastFetchTimeRef.current = Date.now();
     try {
       const params = new URLSearchParams();
       if (currentShift && currentShift !== "all") params.set("shift", currentShift);
       if (statusFilter !== "all") params.set("status", statusFilter);
-      if (searchQuery) params.set("search", searchQuery);
+      if (debouncedSearchQuery) params.set("search", debouncedSearchQuery);
       if (criticalOnly) params.set("critical", "true");
       if (sortBy) params.set("sort", sortBy);
 
@@ -353,16 +364,16 @@ export default function DispatcherOperationsBoardPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentShift, statusFilter, searchQuery, criticalOnly, sortBy]);
+  }, [currentShift, statusFilter, debouncedSearchQuery, criticalOnly, sortBy]);
 
   useEffect(() => {
     fetchUser();
   }, []);
 
   // Bandwidth-optimized smart polling:
-  // 1. Poll every 60s instead of 10s (saves ~85% Fast Origin Transfer)
+  // 1. Poll every 120s (2 min) while visible (with ETag 304 returning 0 bytes when unchanged)
   // 2. Pause completely when tab is hidden/inactive in background
-  // 3. Immediately refresh when dispatcher returns to this tab
+  // 3. Refresh on tab return only if >20s elapsed since last fetch
   useEffect(() => {
     fetchLoads();
 
@@ -370,10 +381,10 @@ export default function DispatcherOperationsBoardPage() {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         fetchLoads();
       }
-    }, 60000);
+    }, 120000);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current > 20000) {
         fetchLoads();
       }
     };

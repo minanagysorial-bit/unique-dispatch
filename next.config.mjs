@@ -14,11 +14,20 @@ const nextConfig = {
         ],
       },
       {
-        source: '/audio/:path*',
+        source: '/audio_cache/:path*',
         headers: [
           {
             key: 'Cache-Control',
             value: 'public, max-age=604800, immutable',
+          },
+        ],
+      },
+      {
+        source: '/hero_truck.mp4',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=2592000, stale-while-revalidate=86400',
           },
         ],
       },

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import PortalNavbar from "@/components/portal/PortalNavbar";
 import AdminKpiCards from "@/components/portal/AdminKpiCards";
 import IncidentFeedTable from "@/components/portal/IncidentFeedTable";
@@ -51,7 +51,10 @@ export default function SuperAdminDashboardPage() {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
 
+  const lastFetchTimeRef = useRef<number>(0);
+
   const fetchDashboardData = async () => {
+    lastFetchTimeRef.current = Date.now();
     try {
       // 1. Fetch user session
       const userRes = await fetch("/api/auth/me");
@@ -113,9 +116,9 @@ export default function SuperAdminDashboardPage() {
   };
 
   // Bandwidth-optimized smart polling:
-  // 1. Poll every 120s (2 min) instead of 15s (saves ~87.5% Fast Origin Transfer)
+  // 1. Poll every 180s (3 min) while visible
   // 2. Pause completely when admin tab is in background
-  // 3. Immediately refresh when admin returns to tab
+  // 3. Refresh on tab return only if >30s elapsed since last fetch
   useEffect(() => {
     fetchDashboardData();
 
@@ -123,10 +126,10 @@ export default function SuperAdminDashboardPage() {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         fetchDashboardData();
       }
-    }, 120000);
+    }, 180000);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current > 30000) {
         fetchDashboardData();
       }
     };
