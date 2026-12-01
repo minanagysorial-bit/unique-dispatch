@@ -409,7 +409,7 @@
       if (meridian === "AM" && hours === 12) hours = 0;
 
       const tzStr = fullDateMatch[7] ? fullDateMatch[7].toUpperCase() : null;
-      const tzOffset = (tzStr && TZ_OFFSETS[tzStr]) ? TZ_OFFSETS[tzStr] : "-05:00";
+      const tzOffset = tzStr && TZ_OFFSETS[tzStr] ? TZ_OFFSETS[tzStr] : null;
 
       if (tzOffset) {
         const isoWithOffset = `${yearNum}-${String(monthNum + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00${tzOffset}`;
@@ -420,6 +420,60 @@
       }
 
       const target = new Date(yearNum, monthNum, dayNum, hours, minutes, 0, 0);
+      return target.toISOString();
+    }
+
+    // Check for Numeric MM/DD or MM/DD/YYYY with time: e.g. "11/28, 10:54 PM" or "11/30/2026 14:54 CST"
+    const numericDateMatch = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?,?\s+(\d{1,2}):(\d{2})\s*(AM|PM)?(?:\s*([A-Z]{3}))?\b/i);
+    if (numericDateMatch) {
+      const monthNum = Math.max(0, Math.min(11, parseInt(numericDateMatch[1], 10) - 1));
+      const dayNum = parseInt(numericDateMatch[2], 10);
+      let yearNum = now.getFullYear();
+      if (numericDateMatch[3]) {
+        const rawYear = parseInt(numericDateMatch[3], 10);
+        yearNum = rawYear < 100 ? 2000 + rawYear : rawYear;
+      } else {
+        // Handle year boundary cleanly (e.g. parsing Dec date in Jan or Jan date in Dec)
+        const cand = new Date(yearNum, monthNum, dayNum);
+        const diffDays = (cand.getTime() - now.getTime()) / (24 * 3600 * 1000);
+        if (diffDays > 180) yearNum -= 1;
+        else if (diffDays < -180) yearNum += 1;
+      }
+
+      let hours = parseInt(numericDateMatch[4], 10);
+      const minutes = parseInt(numericDateMatch[5], 10);
+      const meridian = numericDateMatch[6] ? numericDateMatch[6].toUpperCase() : null;
+      if (meridian === "PM" && hours < 12) hours += 12;
+      if (meridian === "AM" && hours === 12) hours = 0;
+
+      const tzStr = numericDateMatch[7] ? numericDateMatch[7].toUpperCase() : null;
+      const tzOffset = tzStr && TZ_OFFSETS[tzStr] ? TZ_OFFSETS[tzStr] : null;
+      if (tzOffset) {
+        const isoWithOffset = `${yearNum}-${String(monthNum + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00${tzOffset}`;
+        const parsed = new Date(isoWithOffset);
+        if (!isNaN(parsed.getTime())) {
+          return parsed.toISOString();
+        }
+      }
+
+      return new Date(yearNum, monthNum, dayNum, hours, minutes, 0, 0).toISOString();
+    }
+
+    // Check for Relative Today/Tomorrow/Yesterday + time: e.g. "Today, 01:39 PM"
+    const relativeMatch = text.match(/\b(today|tomorrow|yesterday),?\s*(\d{1,2}):(\d{2})\s*(AM|PM)?(?:\s*([A-Z]{3}))?\b/i);
+    if (relativeMatch) {
+      const relWord = relativeMatch[1].toLowerCase();
+      const target = new Date(now);
+      if (relWord === "tomorrow") target.setDate(target.getDate() + 1);
+      else if (relWord === "yesterday") target.setDate(target.getDate() - 1);
+
+      let hours = parseInt(relativeMatch[2], 10);
+      const minutes = parseInt(relativeMatch[3], 10);
+      const meridian = relativeMatch[4] ? relativeMatch[4].toUpperCase() : null;
+      if (meridian === "PM" && hours < 12) hours += 12;
+      if (meridian === "AM" && hours === 12) hours = 0;
+
+      target.setHours(hours, minutes, 0, 0);
       return target.toISOString();
     }
 
@@ -594,16 +648,17 @@
       .replace(/(\d{5})([A-Z][a-z]{2})/g, "$1 $2")
       .replace(/__TOUR_ID_TOKEN_\d+__/g, (key) => tourIdMap.get(key) || key);
 
-    // 1. Extract Parent Start and End Times (grounded with startsIn when available)
+    // 1. Extract Parent Start and End Times (Month-name, Numeric MM/DD, and Today/Tomorrow formats)
     const dateMatches = Array.from(
-      preprocessedText.matchAll(/(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+)?(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?,?\s+\d{1,2}:\d{2}\s*(?:AM|PM)?(?:\s*[A-Z]{3})?/gi)
+      preprocessedText.matchAll(/(?:(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+)?(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\b(?:Today|Tomorrow|Yesterday)),?\s+\d{1,2}:\d{2}\s*(?:AM|PM)?(?:\s*[A-Z]{3})?/gi)
     );
 
     const parentPickupTime = dateMatches[0]
       ? parseRelayDateTime(dateMatches[0][0], false, startsIn)
       : parseRelayDateTime(preprocessedText, false, startsIn);
-    const parentDeliveryTime = dateMatches[1]
-      ? parseRelayDateTime(dateMatches[1][0], true)
+    const lastDateToken = dateMatches.length >= 2 ? dateMatches[dateMatches.length - 1][0] : null;
+    const parentDeliveryTime = lastDateToken
+      ? parseRelayDateTime(lastDateToken, true)
       : parseRelayDateTime(preprocessedText, true);
 
     // 2. Extract Authentic Multi-Leg Sub-Trips using 3 complementary extraction layers
@@ -1169,14 +1224,22 @@
         const isAcceptable = /Accept\b/.test(text) && !/Accepted\b/.test(text);
         const acceptanceStatus = isAcceptable ? "pending_acceptance" : "confirmed";
 
-        // Status
+        // Status (Check Delay/Cancelled BEFORE In-Transit so delayed active loads trigger urgent alerts!)
         let status = "upcoming";
-        if (/in\s*transit|en\s*route|on\s*road/i.test(text)) status = "in_transit";
-        else if (/at\s*pickup|arrived\s*at\s*origin/i.test(text)) status = "at_pickup";
-        else if (/at\s*delivery|arrived\s*at\s*dest/i.test(text)) status = "at_delivery";
-        else if (/delivered|completed/i.test(text)) status = "delivered";
-        else if (/delayed|at\s*risk/i.test(text)) status = "delayed";
-        else if (/cancelled|void/i.test(text)) status = "cancelled";
+        const textWithoutReportBtn = text.replace(/report\s*(?:a\s*)?delay/gi, "");
+        if (/\b(?:cancelled|canceled|void)\b/i.test(textWithoutReportBtn)) {
+          status = "cancelled";
+        } else if (/\b(?:delayed|delay\s*reported|at\s*risk|disrupted)\b/i.test(textWithoutReportBtn)) {
+          status = "delayed";
+        } else if (/\b(?:delivered|completed)\b/i.test(textWithoutReportBtn)) {
+          status = "delivered";
+        } else if (/in\s*transit|en\s*route|on\s*road/i.test(textWithoutReportBtn)) {
+          status = "in_transit";
+        } else if (/at\s*pickup|arrived\s*at\s*origin/i.test(textWithoutReportBtn)) {
+          status = "at_pickup";
+        } else if (/at\s*delivery|arrived\s*at\s*dest/i.test(textWithoutReportBtn)) {
+          status = "at_delivery";
+        }
 
         const tourObj = {
           vrid: tripId,

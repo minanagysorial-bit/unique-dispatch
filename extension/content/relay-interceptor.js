@@ -511,17 +511,28 @@
       distanceMiles = Math.round(item.loadedDistance + (item.emptyDistance || 0));
     }
 
-    // 7. Status
+    // 7. Status (Prioritize delay & cancellation over generic transit state)
     let status = "upcoming";
-    const rawStatus = String(item.status || item.executionStatus || item.state || "").toUpperCase();
-    if (rawStatus.includes("TRANSIT") || rawStatus.includes("EN_ROUTE") || rawStatus.includes("ACTIVE") || rawStatus.includes("ON_ROAD")) {
-      status = "in_transit";
+    const rawStatus = String(
+      item.status || item.executionStatus || item.state || item.delayStatus || ""
+    ).toUpperCase();
+    const hasDelayFlag = Boolean(
+      item.isDelayed ||
+        item.hasDelay ||
+        item.delayed ||
+        rawStatus.includes("DELAY") ||
+        rawStatus.includes("AT_RISK") ||
+        rawStatus.includes("DISRUPT") ||
+        (Array.isArray(normalizedSubTrips) && normalizedSubTrips.some((s) => s.hasDelay))
+    );
+    if (rawStatus.includes("CANCEL") || rawStatus.includes("VOID")) {
+      status = "cancelled";
+    } else if (hasDelayFlag) {
+      status = "delayed";
     } else if (rawStatus.includes("COMPLET") || rawStatus.includes("DELIVER") || rawStatus.includes("FINISHED")) {
       status = "delivered";
-    } else if (rawStatus.includes("DELAY") || rawStatus.includes("AT_RISK")) {
-      status = "delayed";
-    } else if (rawStatus.includes("CANCEL") || rawStatus.includes("VOID")) {
-      status = "cancelled";
+    } else if (rawStatus.includes("TRANSIT") || rawStatus.includes("EN_ROUTE") || rawStatus.includes("ACTIVE") || rawStatus.includes("ON_ROAD")) {
+      status = "in_transit";
     }
 
     return {
