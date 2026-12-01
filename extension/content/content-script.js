@@ -2600,10 +2600,17 @@
   function findRelayRowByVrid(vrid) {
     if (!vrid) return null;
     const upperVrid = String(vrid).trim().toUpperCase();
+    const isIgnoredNode = (el) =>
+      !el ||
+      (el.id && el.id.includes("ud-")) ||
+      Boolean(el.closest?.("#ud-relay-ops-panel")) ||
+      Boolean(el.closest?.("#ud-active-toast"));
+
     const selectors = [
       'table tbody tr:not([class*="header" i])',
       'div[role="row"]:not([role="columnheader" i])',
       'li[class*="awsui-cards-card-item" i]',
+      'div[class*="awsui_card_" i]',
       '[class*="trip-card" i]',
       '[class*="block-tour" i]',
       '[class*="tour-card" i]',
@@ -2615,14 +2622,101 @@
     let bestLen = Infinity;
 
     for (const el of candidates) {
-      if (!el || (el.id && el.id.includes("ud-")) || el.closest?.("#ud-relay-ops-panel")) continue;
+      if (isIgnoredNode(el)) continue;
       const txt = (el.innerText || el.textContent || "").toUpperCase();
       if (txt.includes(upperVrid) && txt.length < bestLen) {
         bestMatch = el;
         bestLen = txt.length;
       }
     }
-    return bestMatch;
+    if (bestMatch) return bestMatch;
+
+    // Layer 2: Deep Element Search for React/Cloudscape hashed classes (Enhanced Relay view)
+    const leafCandidates = Array.from(
+      document.querySelectorAll('a[href*="/trips/"], a[href*="/tours/"], a, button, span, strong, p, td, div')
+    );
+    let innerMatch = null;
+    let innerLen = Infinity;
+    for (const el of leafCandidates) {
+      if (isIgnoredNode(el)) continue;
+      const txt = (el.innerText || el.textContent || "").toUpperCase();
+      if (txt.includes(upperVrid) && txt.length < innerLen) {
+        innerMatch = el;
+        innerLen = txt.length;
+      }
+    }
+    if (!innerMatch) return null;
+
+    // Climb to nearest logical single-tour row/card container
+    const structuralParent = innerMatch.closest(
+      'tr:not([class*="header" i]), [role="row"]:not([role="columnheader" i]), li, [class*="card" i], [class*="row" i], [class*="trip" i], [class*="tour" i]'
+    );
+    if (structuralParent && !isIgnoredNode(structuralParent)) {
+      const pTxt = (structuralParent.innerText || structuralParent.textContent || "").toUpperCase();
+      const bIds = pTxt.match(/\bB-[A-Z0-9]{9}\b/g) || [];
+      if (new Set(bIds).size <= 1) return structuralParent;
+    }
+
+    let cur = innerMatch;
+    while (cur && cur.parentElement && cur.parentElement !== document.body) {
+      const parent = cur.parentElement;
+      const pTxt = (parent.innerText || parent.textContent || "").toUpperCase();
+      const bIds = pTxt.match(/\bB-[A-Z0-9]{9}\b/g) || [];
+      if (new Set(bIds).size > 1 || pTxt.length > 2200) break;
+      cur = parent;
+    }
+    return cur;
+  }
+
+  function tryFillRelaySearch(vrid) {
+    const findVisibleSearchInput = () => {
+      const inputs = Array.from(
+        document.querySelectorAll(
+          'input[type="search"], input[placeholder*="Search" i], input[placeholder*="VRID" i], input[placeholder*="Trip" i], input[placeholder*="Block" i], input[placeholder*="ID" i], input[aria-label*="Search" i]'
+        )
+      ).filter((inp) => !inp.closest?.("#ud-relay-ops-panel") && !inp.disabled);
+      return inputs.find((inp) => {
+        const r = inp.getBoundingClientRect?.();
+        return !r || (r.width > 40 && r.height > 15);
+      }) || inputs[0] || null;
+    };
+
+    const setReactInputValue = (inputEl, val) => {
+      try {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+        if (setter) setter.call(inputEl, val);
+        else inputEl.value = val;
+        inputEl.focus?.();
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+        inputEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+        inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+
+    let searchInp = findVisibleSearchInput();
+    if (searchInp) {
+      return setReactInputValue(searchInp, vrid);
+    }
+
+    // Check if Advanced Search toggle exists and open it
+    const advBtn = Array.from(document.querySelectorAll('button, a, [role="button"]')).find(
+      (el) => !el.closest?.("#ud-relay-ops-panel") && /advanced\s*search/i.test(el.innerText || el.textContent || "")
+    );
+    if (advBtn) {
+      advBtn.click();
+      setTimeout(() => {
+        const revealed = findVisibleSearchInput();
+        if (revealed) {
+          setReactInputValue(revealed, vrid);
+        }
+      }, 350);
+      return true;
+    }
+    return false;
   }
 
   function spotlightRelayRow(row, vrid) {
@@ -2708,9 +2802,24 @@
       return;
     }
 
+    // Try Relay's Search / Advanced Search if load is paginated (Page 2+) or hidden
+    copyTextToClipboard(vrid, true);
+    const searched = tryFillRelaySearch(vrid);
+    if (searched) {
+      showToast(`🔎 Filtering Relay for ${vrid}...`);
+      setTimeout(() => {
+        const afterSearchRow = findRelayRowByVrid(vrid);
+        if (afterSearchRow) {
+          spotlightRelayRow(afterSearchRow, vrid);
+        } else {
+          showToast(`📋 ${vrid} copied! Check Relay Search or next page.`);
+        }
+      }, 1200);
+      return;
+    }
+
     // Fallback if filtered or paginated on current screen
-    copyTextToClipboard(vrid);
-    showToast(`ℹ️ ${vrid} is not visible on this screen view. VRID copied to clipboard!`);
+    showToast(`📋 ${vrid} copied to clipboard! Paste in Relay Search (Ctrl+V) to view.`);
   }
 
   function checkPendingLocate() {
@@ -2739,20 +2848,20 @@
     } catch (e) {}
   }
 
-  function copyTextToClipboard(text) {
+  function copyTextToClipboard(text, silent = false) {
     if (!text) return;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
-        showToast("✓ Message copied to clipboard!");
+        if (!silent) showToast("✓ Message copied to clipboard!");
       }).catch(() => {
-        fallbackCopy(text);
+        fallbackCopy(text, silent);
       });
     } else {
-      fallbackCopy(text);
+      fallbackCopy(text, silent);
     }
   }
 
-  function fallbackCopy(text) {
+  function fallbackCopy(text, silent = false) {
     const el = document.createElement("textarea");
     el.value = text;
     el.style.position = "fixed";
@@ -2761,7 +2870,7 @@
     el.select();
     try {
       document.execCommand("copy");
-      showToast("✓ Message copied to clipboard!");
+      if (!silent) showToast("✓ Message copied to clipboard!");
     } catch (e) {
       showToast("⚠️ Could not copy message.");
     }
@@ -2898,10 +3007,16 @@
     }
   }
 
-  // Toast notification
+  // Toast notification (single active toast prevents overlapping messages)
+  let activeToastRemoveTimer = null;
   function showToast(msg) {
     if (window.self !== window.top) return;
+    const prevToast = document.getElementById("ud-active-toast");
+    if (prevToast) prevToast.remove();
+    if (activeToastRemoveTimer) clearTimeout(activeToastRemoveTimer);
+
     const toast = document.createElement("div");
+    toast.id = "ud-active-toast";
     toast.innerText = msg;
     toast.style.cssText = `
       position: fixed;
@@ -2917,13 +3032,14 @@
       font-weight: 700;
       box-shadow: 0 10px 30px rgba(0,0,0,0.6);
       border: 1px solid #ea580c;
-      transition: opacity 0.4s ease;
+      transition: opacity 0.35s ease;
       user-select: none;
+      max-width: 420px;
     `;
     document.body.appendChild(toast);
-    setTimeout(() => {
+    activeToastRemoveTimer = setTimeout(() => {
       toast.style.opacity = "0";
-      setTimeout(() => toast.remove(), 400);
+      setTimeout(() => toast.remove(), 350);
     }, 3500);
   }
 
