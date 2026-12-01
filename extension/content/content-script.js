@@ -8,9 +8,9 @@
   "use strict";
 
   window.__ud_content_script_initialized = true;
-  window.__ud_version = "3.2.0";
+  window.__ud_version = "3.3.0";
 
-  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.2 Active in frame:", window.location.href);
+  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.3 Active in frame:", window.location.href);
 
   const capturedApiToursMap = new Map();
   const masterToursMap = new Map();
@@ -49,6 +49,20 @@
   let autoSyncEnabled = true;
   let currentTheme = "light"; // 'light' (default matching competitor) or 'dark'
   let currentPanelWidth = 380; // 380 (standard) or 460 (wide)
+  let pickupAlertMinutes = 210; // Default 3.5 hours (210 min)
+  let deliveryAlertMinutes = 30; // Default 30 minutes
+  let alertSoundStyle = "soft_chime"; // 'soft_chime' | 'gentle_bell' | 'classic_siren'
+  let alertVolume = 0.14; // Gentle default volume (0.05 - 0.5)
+  let isSettingsOpen = false;
+
+  function formatDurationShort(mins) {
+    const m = Math.max(1, Math.round(Number(mins) || 0));
+    if (m >= 60) {
+      const hrs = m / 60;
+      return Number.isInteger(hrs) ? `${hrs}H` : `${hrs.toFixed(1)}H`;
+    }
+    return `${m}M`;
+  }
 
   const SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 Minutes
   let nextSyncTimestamp = Date.now() + SYNC_INTERVAL_MS;
@@ -67,7 +81,19 @@
     try {
       if (isExtensionValid() && chrome.storage && chrome.storage.local) {
         chrome.storage.local.get(
-          ["udMasterToursPool", "acknowledgedAlertKeys", "sidebarCollapsed", "autoSyncEnabled", "uiTheme", "panelWidth", "nextSyncTimestamp"],
+          [
+            "udMasterToursPool",
+            "acknowledgedAlertKeys",
+            "sidebarCollapsed",
+            "autoSyncEnabled",
+            "uiTheme",
+            "panelWidth",
+            "nextSyncTimestamp",
+            "pickupAlertMinutes",
+            "deliveryAlertMinutes",
+            "alertSoundStyle",
+            "alertVolume",
+          ],
           (data) => {
             if (data && Array.isArray(data.udMasterToursPool) && data.udMasterToursPool.length > 0) {
               data.udMasterToursPool.forEach((t) => {
@@ -82,6 +108,18 @@
             if (data && typeof data.autoSyncEnabled === "boolean") autoSyncEnabled = data.autoSyncEnabled;
             if (data && (data.uiTheme === "light" || data.uiTheme === "dark")) currentTheme = data.uiTheme;
             if (data && (data.panelWidth === 380 || data.panelWidth === 460)) currentPanelWidth = data.panelWidth;
+            if (data && typeof data.pickupAlertMinutes === "number" && data.pickupAlertMinutes >= 5) {
+              pickupAlertMinutes = data.pickupAlertMinutes;
+            }
+            if (data && typeof data.deliveryAlertMinutes === "number" && data.deliveryAlertMinutes >= 1) {
+              deliveryAlertMinutes = data.deliveryAlertMinutes;
+            }
+            if (data && ["soft_chime", "gentle_bell", "classic_siren"].includes(data.alertSoundStyle)) {
+              alertSoundStyle = data.alertSoundStyle;
+            }
+            if (data && typeof data.alertVolume === "number" && data.alertVolume >= 0.02 && data.alertVolume <= 0.6) {
+              alertVolume = data.alertVolume;
+            }
             if (data && typeof data.nextSyncTimestamp === "number" && data.nextSyncTimestamp > 0) {
               nextSyncTimestamp = data.nextSyncTimestamp;
             } else {
@@ -105,7 +143,10 @@
   try {
     if (isExtensionValid() && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === "local" && changes.udMasterToursPool) {
+        if (areaName !== "local") return;
+        let needsUiRefresh = false;
+
+        if (changes.udMasterToursPool) {
           const newPool = changes.udMasterToursPool.newValue;
           if (Array.isArray(newPool)) {
             newPool.forEach((t) => {
@@ -119,10 +160,30 @@
               }
             });
             latestOrderedTours = Array.from(masterToursMap.values());
-            if (typeof updateDockedSidebarUI === "function") {
-              updateDockedSidebarUI();
-            }
+            needsUiRefresh = true;
           }
+        }
+
+        if (changes.pickupAlertMinutes && typeof changes.pickupAlertMinutes.newValue === "number") {
+          pickupAlertMinutes = changes.pickupAlertMinutes.newValue;
+          needsUiRefresh = true;
+        }
+        if (changes.deliveryAlertMinutes && typeof changes.deliveryAlertMinutes.newValue === "number") {
+          deliveryAlertMinutes = changes.deliveryAlertMinutes.newValue;
+          needsUiRefresh = true;
+        }
+        if (changes.alertSoundStyle && typeof changes.alertSoundStyle.newValue === "string") {
+          alertSoundStyle = changes.alertSoundStyle.newValue;
+        }
+        if (changes.alertVolume && typeof changes.alertVolume.newValue === "number") {
+          alertVolume = changes.alertVolume.newValue;
+        }
+        if (changes.autoSyncEnabled && typeof changes.autoSyncEnabled.newValue === "boolean") {
+          autoSyncEnabled = changes.autoSyncEnabled.newValue;
+        }
+
+        if (needsUiRefresh && typeof updateDockedSidebarUI === "function") {
+          updateDockedSidebarUI();
         }
       });
     }
@@ -1225,6 +1286,66 @@
       }
     }
 
+    playPulse() {
+      if (!this.audioCtx || this.isMuted) return;
+      try {
+        const now = this.audioCtx.currentTime;
+        const vol = Math.max(0.02, Math.min(0.6, Number(alertVolume) || 0.14));
+
+        if (alertSoundStyle === "classic_siren") {
+          // Milder triangle pulse for urgent mode (far softer than raw sawtooth)
+          const osc = this.audioCtx.createOscillator();
+          const gain = this.audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.linearRampToValueAtTime(520, now + 0.35);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(vol, now + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+          osc.connect(gain);
+          gain.connect(this.audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.6);
+          return;
+        }
+
+        if (alertSoundStyle === "gentle_bell") {
+          // Single quiet warm bell tone
+          const osc = this.audioCtx.createOscillator();
+          const gain = this.audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(587.33, now); // D5
+          gain.gain.setValueAtTime(0.0005, now);
+          gain.gain.linearRampToValueAtTime(vol * 0.75, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+          osc.connect(gain);
+          gain.connect(this.audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 1.15);
+          return;
+        }
+
+        // Default: "soft_chime" — calm two-note marimba-like chime (C5 -> E5)
+        const notes = [
+          { freq: 523.25, delay: 0, dur: 0.7 },
+          { freq: 659.25, delay: 0.22, dur: 0.9 },
+        ];
+        notes.forEach((n) => {
+          const osc = this.audioCtx.createOscillator();
+          const gain = this.audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(n.freq, now + n.delay);
+          gain.gain.setValueAtTime(0.0005, now + n.delay);
+          gain.gain.linearRampToValueAtTime(vol, now + n.delay + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + n.delay + n.dur);
+          osc.connect(gain);
+          gain.connect(this.audioCtx.destination);
+          osc.start(now + n.delay);
+          osc.stop(now + n.delay + n.dur + 0.05);
+        });
+      } catch (e) {}
+    }
+
     start() {
       if (this.isPlaying || this.isMuted || window.self !== window.top) return;
 
@@ -1246,32 +1367,14 @@
         this.pendingAlertAlarm = false;
         this.updatePendingUiBanner();
 
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
-
-        osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(880, this.audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.35, this.audioCtx.currentTime);
-
-        osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
-        osc.start();
-
-        let toggle = false;
+        // Play first gentle chime immediately, then repeat calmly at spaced intervals
+        this.playPulse();
+        const intervalMs = alertSoundStyle === "gentle_bell" ? 6000 : alertSoundStyle === "classic_siren" ? 1800 : 4500;
         if (this.timer) clearInterval(this.timer);
         this.timer = setInterval(() => {
-          if (!this.isPlaying || !this.audioCtx) return;
-          try {
-            const now = this.audioCtx.currentTime;
-            toggle = !toggle;
-            const target = toggle ? 880 : 660;
-            osc.frequency.cancelScheduledValues(now);
-            osc.frequency.linearRampToValueAtTime(target, now + 0.12);
-          } catch (e) {}
-        }, 250);
-
-        this.oscillator = osc;
-        this.gainNode = gain;
+          if (!this.isPlaying || !this.audioCtx || this.isMuted) return;
+          this.playPulse();
+        }, intervalMs);
       } catch (e) {
         this.isPlaying = false;
       }
@@ -1414,9 +1517,11 @@
       }
 
       // Priority 2: Upcoming Milestones & Late Departures
+      const pickupWindowMins = Math.max(5, Number(pickupAlertMinutes) || 210);
+      const pickupWindowLabel = formatDurationShort(pickupWindowMins);
       if (isUpcoming) {
-        // Milestone: 3.5h Check-in Due (Within 3.5 hours of pickup)
-        if (minutesToPickup > 0 && minutesToPickup <= 210) {
+        // Milestone: Configurable Check-in Due (Default: 3.5h / 210m before pickup)
+        if (minutesToPickup > 0 && minutesToPickup <= pickupWindowMins) {
           checkin35hCount++;
           const alertKey = `${tour.vrid}_pickup_3.5h`;
           const isAck = acknowledgedAlertKeys.has(alertKey);
@@ -1433,7 +1538,7 @@
             type: "pickup_3.5h",
             priorityRank: 2,
             isAcknowledged: isAck,
-            badgeText: "⚠️ 3.5H CHECK-IN DUE",
+            badgeText: `⚠️ ${pickupWindowLabel} CHECK-IN DUE`,
             badgeColor: "#d97706",
             badgeBg: "rgba(217, 119, 6, 0.12)",
             title: `Pickup in ${timeStr} • Driver Check-in Required`,
@@ -1469,9 +1574,11 @@
       }
 
       // Priority 3: In-Transit Milestones & Overdue Deliveries
+      const deliveryWindowMins = Math.max(1, Number(deliveryAlertMinutes) || 30);
+      const deliveryWindowLabel = formatDurationShort(deliveryWindowMins);
       if (isInTransit) {
-        // Milestone: 30m Delivery Confirmation (Approaching destination)
-        if (minutesToDelivery > 0 && minutesToDelivery <= 30) {
+        // Milestone: Configurable Delivery Confirmation (Default: 30m before delivery)
+        if (minutesToDelivery > 0 && minutesToDelivery <= deliveryWindowMins) {
           delivery30mCount++;
           const alertKey = `${tour.vrid}_delivery_30m`;
           const isAck = acknowledgedAlertKeys.has(alertKey);
@@ -1484,7 +1591,7 @@
             type: "delivery_30m",
             priorityRank: 3,
             isAcknowledged: isAck,
-            badgeText: "📞 30M DELIVERY CONFIRMATION",
+            badgeText: `📞 ${deliveryWindowLabel} DELIVERY CONFIRMATION`,
             badgeColor: "#0284c7",
             badgeBg: "rgba(2, 132, 199, 0.12)",
             title: `Delivery in ${minutesToDelivery}m • Call Driver Now`,
@@ -1763,6 +1870,24 @@
           border-color: #ea580c !important;
           box-shadow: 0 4px 14px rgba(234,88,12,0.12) !important;
         }
+        @keyframes udLocatePulse {
+          0%, 100% {
+            outline: 3px solid #ea580c;
+            box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.35), 0 0 24px rgba(234, 88, 12, 0.45);
+            background-color: rgba(251, 146, 60, 0.18);
+          }
+          50% {
+            outline: 3px solid #dc2626;
+            box-shadow: 0 0 0 8px rgba(220, 38, 38, 0.22), 0 0 32px rgba(220, 38, 38, 0.55);
+            background-color: rgba(254, 215, 170, 0.32);
+          }
+        }
+        .ud-relay-locate-highlight {
+          animation: udLocatePulse 1.1s ease-in-out infinite !important;
+          border-radius: 6px !important;
+          position: relative !important;
+          z-index: 50 !important;
+        }
       `;
       document.head.appendChild(styleTag);
     }
@@ -1797,15 +1922,68 @@
           <span style="font-size:18px;">🚚</span>
           <div>
             <div style="font-weight:900; font-size:12px; color:#ea580c; letter-spacing:0.4px;">UNIQUE DISPATCH</div>
-            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.2</div>
+            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.3</div>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
+          <button id="ud-settings-toggle-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-primary); padding:4px 7px; border-radius:6px; font-size:11px; cursor:pointer;" title="Alert Timing & Sound Settings">⚙️</button>
           <button id="ud-theme-toggle-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-primary); padding:4px 7px; border-radius:6px; font-size:11px; cursor:pointer;" title="Toggle Light / Dark Mode">${currentTheme === "dark" ? "☀️" : "🌙"}</button>
           <button id="ud-width-toggle-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-primary); padding:4px 7px; border-radius:6px; font-size:11px; cursor:pointer;" title="Toggle Standard (380px) / Wide (460px)">↔</button>
-          <button id="ud-sound-toggle-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-primary); padding:4px 7px; border-radius:6px; font-size:11px; cursor:pointer;" title="Toggle Siren Sound / Sound Test">🔊</button>
+          <button id="ud-sound-toggle-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-primary); padding:4px 7px; border-radius:6px; font-size:11px; cursor:pointer;" title="Toggle Sound / Sound Test">🔊</button>
           <button id="ud-minimize-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-secondary); padding:4px 8px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;" title="Minimize to edge tab">_</button>
           <button id="ud-close-btn" class="ud-btn-hover" style="background:transparent; border:1px solid var(--ud-border); color:var(--ud-text-secondary); padding:4px 8px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;" title="Close Docked Panel">✕</button>
+        </div>
+      </div>
+
+      <!-- Inline User Settings Drawer (Alert Windows & Calm Sound) -->
+      <div id="ud-settings-drawer" style="display:none; background:var(--ud-surface); border-bottom:1px solid var(--ud-border); padding:10px 12px; font-size:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-weight:900; font-size:11px; color:#ea580c; text-transform:uppercase; letter-spacing:0.4px;">⚙️ Alert &amp; Sound Preferences</span>
+          <button id="ud-settings-close-btn" style="background:transparent; border:none; color:var(--ud-text-secondary); font-weight:800; cursor:pointer; font-size:12px;">✕</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+          <div>
+            <label style="display:block; font-weight:700; color:var(--ud-text-secondary); margin-bottom:3px;">Upcoming Alert (min before pickup)</label>
+            <input type="number" id="ud-setting-pickup-mins" min="5" max="1440" value="${pickupAlertMinutes}" style="width:100%; background:var(--ud-input-bg); color:var(--ud-text-primary); border:1px solid var(--ud-border-strong); border-radius:5px; padding:4px 6px; font-size:11px;">
+            <div style="display:flex; gap:3px; margin-top:4px;">
+              <button type="button" class="ud-pickup-preset" data-mins="60" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">1h</button>
+              <button type="button" class="ud-pickup-preset" data-mins="120" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">2h</button>
+              <button type="button" class="ud-pickup-preset" data-mins="210" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">3.5h</button>
+              <button type="button" class="ud-pickup-preset" data-mins="240" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">4h</button>
+            </div>
+          </div>
+
+          <div>
+            <label style="display:block; font-weight:700; color:var(--ud-text-secondary); margin-bottom:3px;">Delivery Alert (min before arrival)</label>
+            <input type="number" id="ud-setting-delivery-mins" min="1" max="360" value="${deliveryAlertMinutes}" style="width:100%; background:var(--ud-input-bg); color:var(--ud-text-primary); border:1px solid var(--ud-border-strong); border-radius:5px; padding:4px 6px; font-size:11px;">
+            <div style="display:flex; gap:3px; margin-top:4px;">
+              <button type="button" class="ud-delivery-preset" data-mins="15" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">15m</button>
+              <button type="button" class="ud-delivery-preset" data-mins="30" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">30m</button>
+              <button type="button" class="ud-delivery-preset" data-mins="45" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">45m</button>
+              <button type="button" class="ud-delivery-preset" data-mins="60" style="flex:1; border:1px solid var(--ud-border); background:transparent; color:var(--ud-text-secondary); border-radius:4px; padding:2px; font-size:9px; cursor:pointer;">60m</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+          <div>
+            <label style="display:block; font-weight:700; color:var(--ud-text-secondary); margin-bottom:3px;">Alert Tone</label>
+            <select id="ud-setting-sound-style" style="width:100%; background:var(--ud-input-bg); color:var(--ud-text-primary); border:1px solid var(--ud-border-strong); border-radius:5px; padding:4px 6px; font-size:10px;">
+              <option value="soft_chime" ${alertSoundStyle === "soft_chime" ? "selected" : ""}>Soft Chime (Calm)</option>
+              <option value="gentle_bell" ${alertSoundStyle === "gentle_bell" ? "selected" : ""}>Gentle Bell (Quiet)</option>
+              <option value="classic_siren" ${alertSoundStyle === "classic_siren" ? "selected" : ""}>Urgent Pulse</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block; font-weight:700; color:var(--ud-text-secondary); margin-bottom:3px;">Volume (<span id="ud-setting-vol-label">${Math.round((alertVolume / 0.5) * 100)}%</span>)</label>
+            <input type="range" id="ud-setting-volume" min="0.04" max="0.45" step="0.02" value="${alertVolume}" style="width:100%; accent-color:#ea580c; margin-top:4px;">
+          </div>
+        </div>
+
+        <div style="display:flex; gap:6px;">
+          <button id="ud-settings-test-sound-btn" type="button" class="ud-btn-hover" style="flex:1; background:transparent; border:1px solid var(--ud-border-strong); color:var(--ud-text-primary); padding:5px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">🔊 Test Sound</button>
+          <button id="ud-settings-save-btn" type="button" class="ud-btn-hover" style="flex:2; background:#ea580c; border:none; color:#ffffff; padding:5px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">💾 Save Preferences</button>
         </div>
       </div>
 
@@ -1993,6 +2171,16 @@
   function setupDockedSidebarEvents() {
     const minBtn = document.getElementById("ud-minimize-btn");
     const closeBtn = document.getElementById("ud-close-btn");
+    const settingsBtn = document.getElementById("ud-settings-toggle-btn");
+    const settingsDrawer = document.getElementById("ud-settings-drawer");
+    const settingsCloseBtn = document.getElementById("ud-settings-close-btn");
+    const pickupMinsInput = document.getElementById("ud-setting-pickup-mins");
+    const deliveryMinsInput = document.getElementById("ud-setting-delivery-mins");
+    const soundStyleSelect = document.getElementById("ud-setting-sound-style");
+    const volumeSlider = document.getElementById("ud-setting-volume");
+    const volumeLabel = document.getElementById("ud-setting-vol-label");
+    const testSoundBtn = document.getElementById("ud-settings-test-sound-btn");
+    const saveSettingsBtn = document.getElementById("ud-settings-save-btn");
     const soundBtn = document.getElementById("ud-sound-toggle-btn");
     const themeBtn = document.getElementById("ud-theme-toggle-btn");
     const widthBtn = document.getElementById("ud-width-toggle-btn");
@@ -2007,6 +2195,80 @@
     const dateRangeBtn = document.getElementById("ud-date-range-btn");
     const searchInput = document.getElementById("ud-search-input");
     const tabBtns = document.querySelectorAll(".ud-tab-btn");
+
+    const toggleSettingsDrawer = (forceState) => {
+      isSettingsOpen = typeof forceState === "boolean" ? forceState : !isSettingsOpen;
+      if (settingsDrawer) {
+        settingsDrawer.style.display = isSettingsOpen ? "block" : "none";
+      }
+      if (isSettingsOpen) {
+        if (pickupMinsInput) pickupMinsInput.value = String(pickupAlertMinutes);
+        if (deliveryMinsInput) deliveryMinsInput.value = String(deliveryAlertMinutes);
+        if (soundStyleSelect) soundStyleSelect.value = alertSoundStyle;
+        if (volumeSlider) volumeSlider.value = String(alertVolume);
+        if (volumeLabel) volumeLabel.innerText = `${Math.round((alertVolume / 0.5) * 100)}%`;
+      }
+    };
+
+    if (settingsBtn) settingsBtn.addEventListener("click", () => toggleSettingsDrawer());
+    if (settingsCloseBtn) settingsCloseBtn.addEventListener("click", () => toggleSettingsDrawer(false));
+
+    document.querySelectorAll(".ud-pickup-preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (pickupMinsInput) pickupMinsInput.value = b.getAttribute("data-mins") || "210";
+      });
+    });
+    document.querySelectorAll(".ud-delivery-preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (deliveryMinsInput) deliveryMinsInput.value = b.getAttribute("data-mins") || "30";
+      });
+    });
+
+    if (volumeSlider) {
+      volumeSlider.addEventListener("input", () => {
+        const v = parseFloat(volumeSlider.value) || 0.14;
+        if (volumeLabel) volumeLabel.innerText = `${Math.round((v / 0.5) * 100)}%`;
+      });
+    }
+
+    if (testSoundBtn) {
+      testSoundBtn.addEventListener("click", () => {
+        if (soundStyleSelect) alertSoundStyle = soundStyleSelect.value;
+        if (volumeSlider) alertVolume = parseFloat(volumeSlider.value) || 0.14;
+        siren.stop();
+        siren.testSiren(1800);
+      });
+    }
+
+    if (saveSettingsBtn) {
+      saveSettingsBtn.addEventListener("click", () => {
+        const newPickup = Math.max(5, Math.min(1440, parseInt(pickupMinsInput?.value || "210", 10) || 210));
+        const newDelivery = Math.max(1, Math.min(360, parseInt(deliveryMinsInput?.value || "30", 10) || 30));
+        const newStyle = soundStyleSelect?.value || "soft_chime";
+        const newVol = Math.max(0.04, Math.min(0.45, parseFloat(volumeSlider?.value || "0.14") || 0.14));
+
+        pickupAlertMinutes = newPickup;
+        deliveryAlertMinutes = newDelivery;
+        alertSoundStyle = newStyle;
+        alertVolume = newVol;
+
+        try {
+          if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.set({
+              pickupAlertMinutes: newPickup,
+              deliveryAlertMinutes: newDelivery,
+              alertSoundStyle: newStyle,
+              alertVolume: newVol,
+            });
+          }
+        } catch (e) {}
+
+        siren.stop();
+        toggleSettingsDrawer(false);
+        updateDockedSidebarUI();
+        showToast(`✓ Alert settings saved (Pickup: ${formatDurationShort(newPickup)}, Delivery: ${formatDurationShort(newDelivery)})`);
+      });
+    }
 
     if (minBtn) minBtn.addEventListener("click", () => toggleSidebar(true));
     if (closeBtn) closeBtn.addEventListener("click", () => toggleSidebar(true));
@@ -2248,12 +2510,12 @@
 
         <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
           <div style="font-size:20px; font-weight:900; color:${checkinColor};">${stats.checkins35h}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">3.5h Check-ins</div>
+          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">${formatDurationShort(pickupAlertMinutes)} Check-ins</div>
         </div>
 
         <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
           <div style="font-size:20px; font-weight:900; color:${deliveryColor};">${stats.delivery30m}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">30m Delivery</div>
+          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; letter-spacing:0.3px;">${formatDurationShort(deliveryAlertMinutes)} Delivery</div>
         </div>
 
         <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 8px; text-align:center; box-shadow:var(--ud-card-shadow);">
@@ -2331,16 +2593,17 @@
         : `<span style="background:#059669; color:#ffffff; font-size:9px; font-weight:800; padding:1px 5px; border-radius:3px; letter-spacing:0.3px;">IN TRANSIT</span>`;
 
       return `
-        <div style="background:${bgCol}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:4px; box-shadow:var(--ud-card-shadow);">
+        <div class="ud-alert-card" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:${bgCol}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:4px; box-shadow:var(--ud-card-shadow); cursor:pointer;" title="Click to locate ${alert.vrid} in Amazon Relay">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="display:flex; align-items:center; gap:5px;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               ${phaseBadge}
               <span style="background:${alert.badgeColor}; color:#ffffff; font-size:9px; font-weight:900; padding:2px 6px; border-radius:4px;">${alert.badgeText}</span>
               <span style="font-family:monospace; font-weight:900; color:#ea580c; font-size:12px;">${alert.vrid}</span>
             </div>
-            <div>
+            <div style="display:flex; align-items:center; gap:4px;">
+              <button class="ud-locate-btn ud-btn-hover" data-vrid="${alert.vrid}" data-phase="${alert.phase}" style="background:var(--ud-surface); border:1px solid var(--ud-border-strong); color:#ea580c; padding:3px 6px; border-radius:5px; font-size:9px; font-weight:800; cursor:pointer;" title="Highlight this load on Amazon Relay">📍 Locate</button>
               ${isAck
-                ? `<span style="font-size:9px; font-weight:800; color:#059669; display:flex; align-items:center; gap:3px;">✓ Acknowledged</span>`
+                ? `<span style="font-size:9px; font-weight:800; color:#059669; display:flex; align-items:center; gap:3px;">✓ Ack</span>`
                 : `<button class="ud-ack-btn ud-btn-hover" data-key="${alert.key}" style="background:#ea580c; color:#ffffff; border:none; padding:4px 8px; border-radius:5px; font-size:9px; font-weight:900; cursor:pointer;">✓ Acknowledge</button>`
               }
             </div>
@@ -2358,8 +2621,8 @@
             <span>Driver: <b style="color:#059669;">${alert.tour.driverName || "Assigned Driver"}</b></span>
             <div style="display:flex; gap:4px;">
               <button class="ud-copy-msg-btn ud-btn-hover" data-msg="${encodeURIComponent(alert.suggestedMsg)}" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:#0284c7; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; cursor:pointer;">📋 Copy Msg</button>
-              <a href="https://wa.me/?text=${encodeURIComponent(alert.suggestedMsg)}" target="_blank" class="ud-btn-hover" style="background:#059669; color:#ffffff; text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">💬 WhatsApp</a>
-              <a href="tel:${alert.tour.driverPhone || "+15550000000"}" class="ud-btn-hover" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-primary); text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">📞 Call</a>
+              <a href="https://wa.me/?text=${encodeURIComponent(alert.suggestedMsg)}" target="_blank" class="ud-btn-hover ud-stop-prop" style="background:#059669; color:#ffffff; text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">💬 WhatsApp</a>
+              <a href="tel:${alert.tour.driverPhone || "+15550000000"}" class="ud-btn-hover ud-stop-prop" style="background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-primary); text-decoration:none; padding:3px 7px; border-radius:4px; font-size:9px; font-weight:800; display:inline-block;">📞 Call</a>
             </div>
           </div>
         </div>
@@ -2379,6 +2642,27 @@
         e.stopPropagation();
         const msg = decodeURIComponent(btn.getAttribute("data-msg") || "");
         copyTextToClipboard(msg);
+      });
+    });
+
+    queue.querySelectorAll(".ud-stop-prop").forEach((el) => {
+      el.addEventListener("click", (e) => e.stopPropagation());
+    });
+
+    queue.querySelectorAll(".ud-locate-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const vrid = btn.getAttribute("data-vrid");
+        const phase = btn.getAttribute("data-phase");
+        if (vrid) locateTourInRelay(vrid, phase);
+      });
+    });
+
+    queue.querySelectorAll(".ud-alert-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const vrid = card.getAttribute("data-vrid");
+        const phase = card.getAttribute("data-phase");
+        if (vrid) locateTourInRelay(vrid, phase);
       });
     });
   }
@@ -2458,14 +2742,19 @@
         statusLabel = "Upcoming";
       }
 
+      const cardPhase = item.isDelivered ? "history" : item.isInTransit ? "in_transit" : "upcoming";
+
       return `
-        <div class="ud-tour-card" style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:3px; box-shadow:var(--ud-card-shadow);">
+        <div class="ud-tour-card" data-vrid="${t.vrid}" data-phase="${cardPhase}" style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:3px; box-shadow:var(--ud-card-shadow); cursor:pointer;" title="Click to locate ${t.vrid} in Amazon Relay">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <div style="display:flex; align-items:center; gap:6px;">
               <span style="background:#ea580c; color:#ffffff; font-weight:900; font-size:9px; padding:1px 6px; border-radius:4px;">#${t.screenIndex || idx + 1}</span>
               <span style="font-family:monospace; font-weight:900; color:#ea580c; font-size:12px;">${t.vrid}</span>
             </div>
-            <span style="background:${statusPillBg}; color:${statusPillCol}; font-weight:800; font-size:9px; padding:2px 7px; border-radius:9999px; text-transform:uppercase;">● ${statusLabel}</span>
+            <div style="display:flex; align-items:center; gap:5px;">
+              <span style="font-size:9px; color:#0284c7; font-weight:800;">📍 Locate</span>
+              <span style="background:${statusPillBg}; color:${statusPillCol}; font-weight:800; font-size:9px; padding:2px 7px; border-radius:9999px; text-transform:uppercase;">● ${statusLabel}</span>
+            </div>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-top:2px;">
@@ -2483,6 +2772,141 @@
         </div>
       `;
     }).join("");
+
+    listContainer.querySelectorAll(".ud-tour-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const vrid = card.getAttribute("data-vrid");
+        const phase = card.getAttribute("data-phase");
+        if (vrid) locateTourInRelay(vrid, phase);
+      });
+    });
+  }
+
+  // Locate and spotlight a tour row inside the main Amazon Relay DOM
+  let activeLocateClearTimer = null;
+  function findRelayRowByVrid(vrid) {
+    if (!vrid) return null;
+    const upperVrid = String(vrid).trim().toUpperCase();
+    const selectors = [
+      'table tbody tr:not([class*="header" i])',
+      'div[role="row"]:not([role="columnheader" i])',
+      'li[class*="awsui-cards-card-item" i]',
+      '[class*="trip-card" i]',
+      '[class*="block-tour" i]',
+      '[class*="tour-card" i]',
+      '[class*="awsui-table-row" i]',
+      'table tr:not([class*="header" i])',
+    ];
+    const candidates = Array.from(document.querySelectorAll(selectors.join(", ")));
+    let bestMatch = null;
+    let bestLen = Infinity;
+
+    for (const el of candidates) {
+      if (!el || (el.id && el.id.includes("ud-")) || el.closest?.("#ud-relay-ops-panel")) continue;
+      const txt = (el.innerText || el.textContent || "").toUpperCase();
+      if (txt.includes(upperVrid) && txt.length < bestLen) {
+        bestMatch = el;
+        bestLen = txt.length;
+      }
+    }
+    return bestMatch;
+  }
+
+  function spotlightRelayRow(row, vrid) {
+    document.querySelectorAll(".ud-relay-locate-highlight").forEach((el) => {
+      el.classList.remove("ud-relay-locate-highlight");
+    });
+    if (activeLocateClearTimer) clearTimeout(activeLocateClearTimer);
+
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.add("ud-relay-locate-highlight");
+    showToast(`🎯 Located ${vrid} on Amazon Relay!`);
+
+    activeLocateClearTimer = setTimeout(() => {
+      row.classList.remove("ud-relay-locate-highlight");
+    }, 6500);
+  }
+
+  function locateTourInRelay(vrid, phaseHint = "") {
+    if (!vrid) return;
+    const row = findRelayRowByVrid(vrid);
+    if (row) {
+      spotlightRelayRow(row, vrid);
+      return;
+    }
+
+    // If tour belongs to another Relay tab (Upcoming vs In Transit vs History), switch to it automatically
+    const href = window.location.href.toLowerCase();
+    let targetPath = "";
+    let tabKeywords = [];
+
+    if (phaseHint === "in_transit" && !href.includes("in-transit")) {
+      targetPath = "/tours/in-transit";
+      tabKeywords = ["in transit", "in-transit"];
+    } else if (phaseHint === "upcoming" && !href.includes("upcoming")) {
+      targetPath = "/tours/upcoming";
+      tabKeywords = ["upcoming"];
+    } else if (phaseHint === "history" && !href.includes("history")) {
+      targetPath = "/tours/history";
+      tabKeywords = ["history"];
+    }
+
+    if (targetPath) {
+      try {
+        if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ udPendingLocateVrid: vrid, udPendingLocateTs: Date.now() });
+        }
+      } catch (e) {}
+
+      // Try clicking native Relay tab link/button first for fast SPA navigation
+      const navCandidates = Array.from(document.querySelectorAll('a, button, [role="tab"]')).filter(
+        (el) => !el.closest?.("#ud-relay-ops-panel")
+      );
+      const tabEl = navCandidates.find((el) => {
+        const elHref = (el.getAttribute("href") || "").toLowerCase();
+        const elText = (el.innerText || el.textContent || "").trim().toLowerCase();
+        return (elHref && elHref.includes(targetPath)) || tabKeywords.some((kw) => elText.startsWith(kw));
+      });
+
+      showToast(`🔎 Switching to ${phaseHint.replace("_", " ").toUpperCase()} tab to locate ${vrid}...`);
+      if (tabEl) {
+        tabEl.click();
+        setTimeout(() => checkPendingLocate(), 1400);
+      } else {
+        window.location.href = `${window.location.origin}${targetPath}`;
+      }
+      return;
+    }
+
+    // Fallback if filtered or paginated on current screen
+    copyTextToClipboard(vrid);
+    showToast(`ℹ️ ${vrid} is not visible on this screen view. VRID copied to clipboard!`);
+  }
+
+  function checkPendingLocate() {
+    try {
+      if (!isExtensionValid() || !chrome.storage || !chrome.storage.local) return;
+      chrome.storage.local.get(["udPendingLocateVrid", "udPendingLocateTs"], (data) => {
+        const vrid = data?.udPendingLocateVrid;
+        const ts = Number(data?.udPendingLocateTs || 0);
+        if (!vrid || Date.now() - ts > 25000) return;
+
+        const row = findRelayRowByVrid(vrid);
+        if (row) {
+          spotlightRelayRow(row, vrid);
+          chrome.storage.local.remove(["udPendingLocateVrid", "udPendingLocateTs"]);
+        } else {
+          // Retry once more in case Amazon Relay table is still rendering
+          setTimeout(() => {
+            const retryRow = findRelayRowByVrid(vrid);
+            if (retryRow) {
+              spotlightRelayRow(retryRow, vrid);
+            }
+            chrome.storage.local.remove(["udPendingLocateVrid", "udPendingLocateTs"]);
+          }, 1800);
+        }
+      });
+    } catch (e) {}
   }
 
   function copyTextToClipboard(text) {
@@ -2751,6 +3175,7 @@
     scanDomForTours();
     updateDockedSidebarUI();
     startCountdownTimer();
+    checkPendingLocate();
 
     // Only run full dual-tab review & remote sync if the 30-min timer has expired
     if (autoSyncEnabled && Date.now() >= nextSyncTimestamp) {
@@ -2766,6 +3191,7 @@
       setTimeout(() => {
         scanDomForTours();
         updateDockedSidebarUI();
+        checkPendingLocate();
       }, 1200);
     }
   }

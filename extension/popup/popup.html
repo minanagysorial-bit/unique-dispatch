@@ -15,7 +15,7 @@
         <div class="logo-icon">UD</div>
         <div>
           <h1 class="title">Unique Dispatch</h1>
-          <p class="subtitle">Amazon Relay Ops Controller v3.2.0</p>
+          <p class="subtitle">Amazon Relay Ops Controller v3.3.0</p>
         </div>
       </div>
       <div id="status-badge" class="badge badge-checking">
@@ -57,6 +57,28 @@
           <option value="morning">Morning Shift (06:00 - 14:00 EST)</option>
           <option value="afternoon">Afternoon Shift (14:00 - 22:00 EST)</option>
           <option value="night">Night Shift (22:00 - 06:00 EST)</option>
+        </select>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="pickup-alert-mins">Upcoming Alert (min)</label>
+          <input type="number" id="pickup-alert-mins" min="5" max="1440" value="210" />
+          <span class="input-hint">Default: 210 (3.5h before pickup)</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="delivery-alert-mins">Delivery Alert (min)</label>
+          <input type="number" id="delivery-alert-mins" min="1" max="360" value="30" />
+          <span class="input-hint">Default: 30m before arrival</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="alert-sound-style">Alert Sound Tone</label>
+        <select id="alert-sound-style">
+          <option value="soft_chime">Soft Chime (Calm - Recommended)</option>
+          <option value="gentle_bell">Gentle Bell (Quiet)</option>
+          <option value="classic_siren">Urgent Pulse</option>
         </select>
       </div>
 

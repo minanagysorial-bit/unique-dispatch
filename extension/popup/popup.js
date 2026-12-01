@@ -3,6 +3,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   const apiKeyInput = document.getElementById("api-key");
   const shiftSelect = document.getElementById("shift-select");
   const autoSyncToggle = document.getElementById("auto-sync-toggle");
+  const pickupAlertInput = document.getElementById("pickup-alert-mins");
+  const deliveryAlertInput = document.getElementById("delivery-alert-mins");
+  const alertSoundSelect = document.getElementById("alert-sound-style");
   const statusBadge = document.getElementById("status-badge");
   const statusText = document.getElementById("status-text");
   const lastSyncTimeEl = document.getElementById("last-sync-time");
@@ -42,6 +45,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     "apiKey",
     "currentShift",
     "autoSyncEnabled",
+    "pickupAlertMinutes",
+    "deliveryAlertMinutes",
+    "alertSoundStyle",
     "lastSyncRecord",
     "lastDetectedTours",
   ]);
@@ -51,6 +57,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   apiKeyInput.value = config.apiKey || "ud_live_sync_8892f038c1a9";
   shiftSelect.value = config.currentShift || "morning";
   autoSyncToggle.checked = config.autoSyncEnabled !== false;
+  if (pickupAlertInput) pickupAlertInput.value = String(config.pickupAlertMinutes || 210);
+  if (deliveryAlertInput) deliveryAlertInput.value = String(config.deliveryAlertMinutes || 30);
+  if (alertSoundSelect) alertSoundSelect.value = config.alertSoundStyle || "soft_chime";
 
   // Persist cleaned URL back to storage immediately if needed
   if (config.portalUrl !== cleanPortalUrl) {
@@ -113,6 +122,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     const apiKey = apiKeyInput.value.trim();
     const currentShift = shiftSelect.value;
     const autoSyncEnabled = autoSyncToggle.checked;
+    const pickupAlertMinutes = Math.max(5, Math.min(1440, parseInt(pickupAlertInput?.value || "210", 10) || 210));
+    const deliveryAlertMinutes = Math.max(1, Math.min(360, parseInt(deliveryAlertInput?.value || "30", 10) || 30));
+    const alertSoundStyle = alertSoundSelect?.value || "soft_chime";
 
     portalUrlInput.value = portalUrl;
 
@@ -121,9 +133,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       apiKey,
       currentShift,
       autoSyncEnabled,
+      pickupAlertMinutes,
+      deliveryAlertMinutes,
+      alertSoundStyle,
     });
 
-    showAlert("✓ Configuration saved & normalized successfully!");
+    showAlert("✓ Configuration & alert windows saved!");
     checkConnectivity();
   });
 
