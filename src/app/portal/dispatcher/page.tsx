@@ -370,21 +370,22 @@ export default function DispatcherOperationsBoardPage() {
     fetchUser();
   }, []);
 
-  // Bandwidth-optimized smart polling:
-  // 1. Poll every 120s (2 min) while visible (with ETag 304 returning 0 bytes when unchanged)
+  // Bandwidth-optimized strict 30-min polling (matching Extension 30-min cadence):
+  // 1. Auto-refresh only once every 30 minutes while visible (plus ETag 304 = 0 bytes when unchanged)
   // 2. Pause completely when tab is hidden/inactive in background
-  // 3. Refresh on tab return only if >20s elapsed since last fetch
+  // 3. Refresh on tab return only if >=30 minutes elapsed since last fetch (manual Refresh button is always instant)
   useEffect(() => {
     fetchLoads();
 
+    const THIRTY_MINUTES_MS = 30 * 60 * 1000;
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         fetchLoads();
       }
-    }, 120000);
+    }, THIRTY_MINUTES_MS);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current > 20000) {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current >= THIRTY_MINUTES_MS) {
         fetchLoads();
       }
     };

@@ -614,11 +614,19 @@
     }
   }
 
-  // Sister Relay API query throttle
+  // Sister Relay API query throttle (strict 30-minute cadence unless manually reset)
   let lastSisterApiFetchTime = 0;
+  const SISTER_API_THROTTLE_MS = 30 * 60 * 1000;
+
+  window.addEventListener("message", (event) => {
+    if (event.source === window && event.data && event.data.type === "UD_RESET_SISTER_THROTTLE") {
+      lastSisterApiFetchTime = 0;
+    }
+  });
+
   function triggerSisterApiQuery(originalUrl, originalOptions) {
     const now = Date.now();
-    if (now - lastSisterApiFetchTime < 15000) return; // 15-second throttle
+    if (now - lastSisterApiFetchTime < SISTER_API_THROTTLE_MS) return; // 30-minute throttle
 
     let sisterUrl = null;
     let sisterBody = null;

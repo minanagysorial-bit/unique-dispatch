@@ -50,7 +50,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === "periodic_relay_sync") {
     const config = await chrome.storage.local.get(["autoSyncEnabled"]);
     if (config.autoSyncEnabled !== false) {
-      triggerContentSyncOnActiveTab();
+      triggerContentSyncOnActiveTab("upsert", false);
     }
   }
 });
@@ -58,7 +58,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 // Last synced payload hash & timestamp persisted in chrome.storage.local (survives MV3 Service Worker sleep)
 let lastPayloadHash = "";
 let lastPortalSyncAt = 0;
-const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000; // Minimum 5 minutes between automatic background portal POSTs
+const AUTO_SYNC_COOLDOWN_MS = 29 * 60 * 1000; // Strict 30-min cadence for automatic background portal POSTs
 
 function simpleHash(str) {
   let hash = 0;
@@ -111,7 +111,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "TRIGGER_MANUAL_SYNC") {
-    triggerContentSyncOnActiveTab(message.mode || "upsert")
+    triggerContentSyncOnActiveTab(message.mode || "upsert", true)
       .then(() => sendResponse({ success: true }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
@@ -274,7 +274,7 @@ async function testPortalConnection(portalUrl, apiKey) {
 /**
  * Find active Amazon Relay tab and request extraction
  */
-async function triggerContentSyncOnActiveTab(mode = "upsert") {
+async function triggerContentSyncOnActiveTab(mode = "upsert", isManual = true) {
   try {
     const tabs = await chrome.tabs.query({
       url: ["https://relay.amazon.com/*", "https://*.relay.amazon.com/*", "https://*.amazon.com/*"],
@@ -282,7 +282,7 @@ async function triggerContentSyncOnActiveTab(mode = "upsert") {
 
     for (const tab of tabs) {
       if (tab.id) {
-        chrome.tabs.sendMessage(tab.id, { type: "EXTRACT_NOW", mode: mode }, () => {
+        chrome.tabs.sendMessage(tab.id, { type: "EXTRACT_NOW", mode: mode, isManual: isManual }, () => {
           const err = chrome.runtime.lastError; // Consume error safely
         });
       }

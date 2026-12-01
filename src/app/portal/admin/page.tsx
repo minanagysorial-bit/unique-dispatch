@@ -115,21 +115,22 @@ export default function SuperAdminDashboardPage() {
     }
   };
 
-  // Bandwidth-optimized smart polling:
-  // 1. Poll every 180s (3 min) while visible
+  // Bandwidth-optimized strict 30-min polling:
+  // 1. Poll every 30 minutes while visible
   // 2. Pause completely when admin tab is in background
-  // 3. Refresh on tab return only if >30s elapsed since last fetch
+  // 3. Refresh on tab return only if >=30 minutes elapsed since last fetch (manual Refresh button is always instant)
   useEffect(() => {
     fetchDashboardData();
 
+    const THIRTY_MINUTES_MS = 30 * 60 * 1000;
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         fetchDashboardData();
       }
-    }, 180000);
+    }, THIRTY_MINUTES_MS);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current > 30000) {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current >= THIRTY_MINUTES_MS) {
         fetchDashboardData();
       }
     };

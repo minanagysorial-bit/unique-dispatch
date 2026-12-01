@@ -16,22 +16,16 @@
   const masterToursMap = new Map();
   let latestOrderedTours = [];
   let isSyncing = false;
-  let debounceScanTimer = null;
-  let portalSyncDebounceTimer = null;
-  let lastClientPortalSyncAt = 0;
-  const CLIENT_AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000; // 5-min minimum gap between background portal uploads
+  let pendingDualTabSync = false;
+  let pendingDualTabIsManual = false;
 
-  function scheduleRemotePortalSync() {
-    if (portalSyncDebounceTimer) clearTimeout(portalSyncDebounceTimer);
-    portalSyncDebounceTimer = setTimeout(() => {
-      if (!isExtensionValid() || !autoSyncEnabled) return;
-      const now = Date.now();
-      if (now - lastClientPortalSyncAt < CLIENT_AUTO_SYNC_COOLDOWN_MS) return;
-      if (latestOrderedTours.length > 0) {
-        lastClientPortalSyncAt = now;
-        extractAndSyncAll(false, "upsert");
+  function persistNextSyncTimestamp(ts) {
+    nextSyncTimestamp = ts;
+    try {
+      if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ nextSyncTimestamp: ts });
       }
-    }, 4000);
+    } catch (e) {}
   }
 
   let acknowledgedAlertKeys = new Set();
@@ -73,7 +67,7 @@
     try {
       if (isExtensionValid() && chrome.storage && chrome.storage.local) {
         chrome.storage.local.get(
-          ["udMasterToursPool", "acknowledgedAlertKeys", "sidebarCollapsed", "autoSyncEnabled", "uiTheme", "panelWidth"],
+          ["udMasterToursPool", "acknowledgedAlertKeys", "sidebarCollapsed", "autoSyncEnabled", "uiTheme", "panelWidth", "nextSyncTimestamp"],
           (data) => {
             if (data && Array.isArray(data.udMasterToursPool) && data.udMasterToursPool.length > 0) {
               data.udMasterToursPool.forEach((t) => {
@@ -88,6 +82,11 @@
             if (data && typeof data.autoSyncEnabled === "boolean") autoSyncEnabled = data.autoSyncEnabled;
             if (data && (data.uiTheme === "light" || data.uiTheme === "dark")) currentTheme = data.uiTheme;
             if (data && (data.panelWidth === 380 || data.panelWidth === 460)) currentPanelWidth = data.panelWidth;
+            if (data && typeof data.nextSyncTimestamp === "number" && data.nextSyncTimestamp > 0) {
+              nextSyncTimestamp = data.nextSyncTimestamp;
+            } else {
+              persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
+            }
             resolve();
             if (typeof updateDockedSidebarUI === "function") {
               updateDockedSidebarUI();
@@ -171,7 +170,7 @@
           updateDockedSidebarUI();
         }
         if (triggerSync && latestOrderedTours.length > 0) {
-          scheduleRemotePortalSync();
+          extractAndSyncAll(false, "upsert");
         }
       });
     } catch (e) {}
@@ -202,7 +201,8 @@
         }
       });
 
-      persistMasterTours(true);
+      // Local sidebar & storage update only; remote portal sync runs strictly on 30-min cycle or manual Sync
+      persistMasterTours(false);
     }
 
     if (event.data.type === "UD_SYNC_IFRAME_TOURS" && Array.isArray(event.data.tours)) {
@@ -225,7 +225,14 @@
         }
       });
 
-      persistMasterTours(true);
+      const shouldSyncNow = pendingDualTabSync;
+      const syncManualFlag = pendingDualTabIsManual;
+      pendingDualTabSync = false;
+      pendingDualTabIsManual = false;
+      persistMasterTours(false);
+      if (shouldSyncNow && latestOrderedTours.length > 0) {
+        extractAndSyncAll(syncManualFlag, "upsert");
+      }
     }
   });
 
@@ -1619,8 +1626,13 @@
   // ==========================================
   // 9. Autonomous Dual-Tab Background Scanner
   // ==========================================
-  function triggerAutonomousDualTabScan() {
+  function triggerAutonomousDualTabScan(syncAfter = false, isManual = false) {
     if (window.self !== window.top) return; // Only parent frame coordinates
+
+    if (syncAfter) {
+      pendingDualTabSync = true;
+      pendingDualTabIsManual = Boolean(isManual);
+    }
 
     const href = window.location.href.toLowerCase();
     const isTransit = href.includes("in-transit");
@@ -2058,10 +2070,11 @@
 
     if (fetchBtn) {
       fetchBtn.addEventListener("click", () => {
-        nextSyncTimestamp = Date.now() + SYNC_INTERVAL_MS;
+        persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
+        window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
         showToast("⚡ Fetching loads from both Upcoming and In Transit...");
         expandAllRelayRows(true).then(() => {
-          triggerAutonomousDualTabScan();
+          triggerAutonomousDualTabScan(true, true);
         });
       });
     }
@@ -2074,6 +2087,8 @@
 
     if (replaceBtn) {
       replaceBtn.addEventListener("click", () => {
+        persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
+        window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
         expandAllRelayRows(false).then(() => {
           extractAndSyncAll(true, "replace_all");
         });
@@ -2652,12 +2667,14 @@
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.type === "EXTRACT_NOW") {
       const mode = request.mode || "upsert";
+      const isManualReq = request.isManual !== false;
       if (mode === "replace_all") {
         capturedApiToursMap.clear();
         masterToursMap.clear();
       }
+      persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
       const tours = scanDomForTours();
-      extractAndSyncAll(true, mode);
+      extractAndSyncAll(isManualReq, mode);
       sendResponse({ status: "done", count: tours.length, tours: tours });
       return false;
     } else if (request.type === "GET_DETECTED_TOURS") {
@@ -2701,7 +2718,7 @@
       if (launcherCd) launcherCd.innerText = timeStr;
 
       if (remainingMs <= 0) {
-        nextSyncTimestamp = Date.now() + SYNC_INTERVAL_MS;
+        persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
         if (autoSyncEnabled) {
           triggerAutoSyncCycle();
         }
@@ -2715,78 +2732,45 @@
       const tours = scanDomForTours();
       evaluateTourPriorities(tours);
       updateDockedSidebarUI();
-      triggerAutonomousDualTabScan();
+      window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
+      triggerAutonomousDualTabScan(true, false);
       if (tours.length > 0) {
-        lastClientPortalSyncAt = Date.now();
         extractAndSyncAll(false, "upsert");
       }
     } catch (e) {}
   }
 
   // ==========================================
-  // 16. Startup & Observers
+  // 16. Startup & Strict 30-Min Schedule (No Constant Polling)
   // ==========================================
+  let lastScannedHref = window.location.href;
+
   setTimeout(async () => {
     await storageReadyPromise;
     injectDockedSidebar();
-    const tours = scanDomForTours();
+    scanDomForTours();
     updateDockedSidebarUI();
     startCountdownTimer();
-    triggerAutonomousDualTabScan();
-    if (tours.length > 0) {
-      scheduleRemotePortalSync();
+
+    // Only run full dual-tab review & remote sync if the 30-min timer has expired
+    if (autoSyncEnabled && Date.now() >= nextSyncTimestamp) {
+      persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
+      triggerAutoSyncCycle();
     }
-  }, 400);
+  }, 1000);
 
-  setTimeout(async () => {
-    await storageReadyPromise;
-    const tours = scanDomForTours();
-    updateDockedSidebarUI();
-    triggerAutonomousDualTabScan();
-    if (tours.length > 0) {
-      scheduleRemotePortalSync();
+  // Lightweight local-only scan ONLY when user navigates between Relay tabs (Upcoming / In Transit / History)
+  function checkSpaRouteChange() {
+    if (window.location.href !== lastScannedHref) {
+      lastScannedHref = window.location.href;
+      setTimeout(() => {
+        scanDomForTours();
+        updateDockedSidebarUI();
+      }, 1200);
     }
-  }, 2500);
+  }
 
-  const observer = new MutationObserver((mutations) => {
-    const isOurUi = mutations.every(
-      (m) => m.target && (m.target.id?.includes?.("ud-") || m.target.closest?.("#ud-relay-ops-panel") || m.target.closest?.("#ud-collapsed-launcher"))
-    );
-    if (isOurUi) return;
-
-    if (debounceScanTimer) clearTimeout(debounceScanTimer);
-    debounceScanTimer = setTimeout(() => {
-      scanDomForTours();
-      updateDockedSidebarUI();
-    }, 1000);
-  });
-
-  // Real-Time Row Expansion & Local Sidebar Update (throttled remote sync)
-  document.addEventListener(
-    "click",
-    (e) => {
-      const target = e.target;
-      if (!target) return;
-      if (target.closest && (target.closest("#ud-relay-ops-panel") || target.closest("#ud-collapsed-launcher"))) return;
-      const row = target.closest ? target.closest('tr, [role="row"], li[class*="card" i], [class*="awsui-table-row"]') : null;
-      if (row) {
-        const rowText = (row.innerText || row.textContent || "").trim();
-        if (/\b(B-[A-Za-z0-9]{9}|T-[A-Za-z0-9]{9})\b/i.test(rowText)) {
-          setTimeout(() => {
-            const tours = scanDomForTours();
-            updateDockedSidebarUI();
-            if (tours.length > 0) {
-              scheduleRemotePortalSync();
-            }
-          }, 450);
-        }
-      }
-    },
-    true
-  );
-
-  observer.observe(document.body || document.documentElement, {
-    childList: true,
-    subtree: true,
-  });
+  window.addEventListener("popstate", checkSpaRouteChange);
+  window.addEventListener("hashchange", checkSpaRouteChange);
+  document.addEventListener("click", () => setTimeout(checkSpaRouteChange, 300), true);
 })();
