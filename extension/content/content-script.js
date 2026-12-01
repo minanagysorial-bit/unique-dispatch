@@ -8,9 +8,9 @@
   "use strict";
 
   window.__ud_content_script_initialized = true;
-  window.__ud_version = "3.4.0";
+  window.__ud_version = "3.5.0";
 
-  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.4 Active in frame:", window.location.href);
+  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.5 Active in frame:", window.location.href);
 
   const capturedApiToursMap = new Map();
   const masterToursMap = new Map();
@@ -46,7 +46,6 @@
   let activeDateMode = "single"; // 'single' or 'range'
   let searchQuery = "";
   let isSidebarCollapsed = false;
-  let isAllLoadsExpanded = false; // Keep focus strictly on Action Required by default
   let autoSyncEnabled = true;
   let currentTheme = "light"; // 'light' (default matching competitor) or 'dark'
   let currentPanelWidth = 380; // 380 (standard) or 460 (wide)
@@ -1923,7 +1922,7 @@
           <span style="font-size:18px;">🚚</span>
           <div>
             <div style="font-weight:900; font-size:12px; color:#ea580c; letter-spacing:0.4px;">UNIQUE DISPATCH</div>
-            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.4</div>
+            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.5</div>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
@@ -2041,43 +2040,9 @@
           🔔 ALERT ACTIVE: Click here to enable chime sound
         </div>
 
-        <!-- 4. PRIORITY ACTION QUEUE (Main Focus Area) -->
+        <!-- 4. PRIORITY ACTION QUEUE (Only Loads Requiring Action) -->
         <div id="ud-priority-alert-queue" style="display:flex; flex-direction:column; gap:8px;">
           <!-- Populated dynamically -->
-        </div>
-
-        <!-- 5. Optional Collapsible All-Loads Drawer (Secondary, Collapsed by Default) -->
-        <div style="border-top:1px solid var(--ud-border); padding-top:8px; margin-top:2px;">
-          <button id="ud-all-loads-toggle-btn" type="button" class="ud-btn-hover" style="width:100%; background:var(--ud-surface); border:1px solid var(--ud-border); color:var(--ud-text-secondary); padding:7px 10px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-            <span>📋 Browse All Tracked Loads (<span id="ud-all-loads-toggle-count">0</span>)</span>
-            <span id="ud-all-loads-toggle-arrow">▾ Show</span>
-          </button>
-
-          <div id="ud-all-loads-drawer" style="display:none; margin-top:8px;">
-            <div id="ud-tri-tabs" style="display:flex; gap:4px; margin-bottom:8px; background:var(--ud-surface); padding:4px; border-radius:8px; border:1px solid var(--ud-border);">
-              <button data-tab="all" class="ud-tab-btn" style="flex:1; background:#0284c7; color:#fff; border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">All (<span id="ud-tab-count-all">0</span>)</button>
-              <button data-tab="upcoming" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Upcoming (<span id="ud-tab-count-upcoming">0</span>)</button>
-              <button data-tab="in_transit" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Transit (<span id="ud-tab-count-transit">0</span>)</button>
-              <button data-tab="history" class="ud-tab-btn" style="flex:1; background:transparent; color:var(--ud-text-secondary); border:none; padding:5px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">History (<span id="ud-tab-count-history">0</span>)</button>
-            </div>
-
-            <div style="position:relative; margin-bottom:6px;">
-              <input type="text" id="ud-search-input" placeholder="🔍 Search VRID, Driver, Facility..." style="
-                width: 100%;
-                background: var(--ud-input-bg);
-                color: var(--ud-text-primary);
-                border: 1px solid var(--ud-border-strong);
-                border-radius: 6px;
-                padding: 7px 10px;
-                font-size: 12px;
-                font-family: inherit;
-              ">
-            </div>
-
-            <div id="ud-tours-list-container" style="display:flex; flex-direction:column; gap:6px;">
-              <!-- Rendered in updateDockedSidebarUI -->
-            </div>
-          </div>
         </div>
 
       </div>
@@ -2179,11 +2144,6 @@
     const fetchBtn = document.getElementById("ud-fetch-relay-btn");
     const expandBtn = document.getElementById("ud-expand-all-btn");
     const replaceBtn = document.getElementById("ud-replace-all-btn");
-    const allLoadsToggleBtn = document.getElementById("ud-all-loads-toggle-btn");
-    const allLoadsDrawer = document.getElementById("ud-all-loads-drawer");
-    const allLoadsToggleArrow = document.getElementById("ud-all-loads-toggle-arrow");
-    const searchInput = document.getElementById("ud-search-input");
-    const tabBtns = document.querySelectorAll(".ud-tab-btn");
 
     const toggleSettingsDrawer = (forceState) => {
       isSettingsOpen = typeof forceState === "boolean" ? forceState : !isSettingsOpen;
@@ -2345,39 +2305,6 @@
         });
       });
     }
-
-    if (allLoadsToggleBtn && allLoadsDrawer) {
-      allLoadsToggleBtn.addEventListener("click", () => {
-        isAllLoadsExpanded = !isAllLoadsExpanded;
-        allLoadsDrawer.style.display = isAllLoadsExpanded ? "block" : "none";
-        if (allLoadsToggleArrow) {
-          allLoadsToggleArrow.innerText = isAllLoadsExpanded ? "▴ Hide" : "▾ Show";
-        }
-        if (isAllLoadsExpanded) {
-          renderToursList();
-        }
-      });
-    }
-
-    if (searchInput) {
-      searchInput.addEventListener("input", (e) => {
-        searchQuery = (e.target.value || "").trim().toLowerCase();
-        updateDockedSidebarUI();
-      });
-    }
-
-    tabBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeFilterTab = btn.getAttribute("data-tab") || "all";
-        tabBtns.forEach((b) => {
-          const isActive = b === btn;
-          b.style.background = isActive ? "#0284c7" : "transparent";
-          b.style.color = isActive ? "#ffffff" : "var(--ud-text-secondary)";
-          b.style.fontWeight = isActive ? "800" : "700";
-        });
-        updateDockedSidebarUI();
-      });
-    });
   }
 
   // ==========================================
@@ -2463,21 +2390,7 @@
       `;
     }
 
-    const allLoadsToggleCount = document.getElementById("ud-all-loads-toggle-count");
-    if (allLoadsToggleCount) allLoadsToggleCount.innerText = String(stats.totalLoads);
-
-    // 3. Tab Counts
-    const countAll = document.getElementById("ud-tab-count-all");
-    const countUpcoming = document.getElementById("ud-tab-count-upcoming");
-    const countTransit = document.getElementById("ud-tab-count-transit");
-    const countHistory = document.getElementById("ud-tab-count-history");
-
-    if (countAll) countAll.innerText = String(stats.totalLoads);
-    if (countUpcoming) countUpcoming.innerText = String(stats.plannedUpcoming);
-    if (countTransit) countTransit.innerText = String(stats.inTransit);
-    if (countHistory) countHistory.innerText = String(stats.historyLoads);
-
-    // 4. Launcher Badge
+    // 3. Launcher Badge
     const launcherStatus = document.getElementById("ud-launcher-status");
     if (launcherStatus) {
       if (stats.unacknowledgedAlerts > 0) {
@@ -2489,11 +2402,8 @@
       }
     }
 
-    // 5. Render Priority Action Alert Cards
+    // 4. Render Priority Action Alert Cards Only
     renderPriorityAlertCards();
-
-    // 6. Render Tour Cards List
-    renderToursList();
   }
 
   function renderPriorityAlertCards() {
@@ -2511,7 +2421,7 @@
       queue.innerHTML = `
         <div style="background:var(--ud-surface); border:1px dashed var(--ud-border-strong); border-radius:8px; padding:16px 12px; text-align:center;">
           <div style="font-size:13px; font-weight:800; color:#059669;">✅ No Action Required Right Now</div>
-          <div style="font-size:11px; color:var(--ud-text-secondary); margin-top:4px; line-height:1.4;">All tracked Upcoming and In-Transit loads are outside alert thresholds. You will be notified automatically if attention is needed.</div>
+          <div style="font-size:11px; color:var(--ud-text-secondary); margin-top:4px; line-height:1.45;">All tracked Upcoming and In-Transit loads are outside alert thresholds. View full load lists in the Operations Portal.</div>
         </div>
       `;
       return;
@@ -2607,121 +2517,6 @@
     });
 
     queue.querySelectorAll(".ud-alert-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const vrid = card.getAttribute("data-vrid");
-        const phase = card.getAttribute("data-phase");
-        if (vrid) locateTourInRelay(vrid, phase);
-      });
-    });
-  }
-
-  function renderToursList() {
-    const listContainer = document.getElementById("ud-tours-list-container");
-    if (!listContainer) return;
-
-    let filtered = evaluatedTourResults.filter((item) => {
-      // 1. Tab filter
-      if (activeFilterTab === "upcoming" && !item.isUpcoming) return false;
-      if (activeFilterTab === "in_transit" && !item.isInTransit) return false;
-      if (activeFilterTab === "history" && !item.isDelivered) return false;
-
-      // 2. Date filter
-      if (activeDateFilter) {
-        const pickup = item.tour.pickupTime || "";
-        if (!pickup.startsWith(activeDateFilter)) {
-          const pDate = new Date(pickup);
-          const pDateStr = pDate.toISOString().split("T")[0];
-          if (pDateStr !== activeDateFilter) return false;
-        }
-      }
-
-      // 3. Search query
-      if (searchQuery) {
-        const t = item.tour;
-        const haystack = `${t.vrid} ${t.driverName} ${t.originFacilityCode} ${t.destFacilityCode} ${t.originCity} ${t.destCity} ${t.status}`.toLowerCase();
-        if (!haystack.includes(searchQuery)) return false;
-      }
-
-      return true;
-    });
-
-    if (filtered.length === 0) {
-      listContainer.innerHTML = `
-        <div style="background:var(--ud-surface); border:1px solid var(--ud-border); border-radius:8px; padding:18px; text-align:center; color:var(--ud-text-secondary); font-size:11px;">
-          No tours match the selected tab or date filter.
-        </div>
-      `;
-      return;
-    }
-
-    const isDark = currentTheme === "dark";
-    const cardBg = isDark ? "#0f172a" : "#ffffff";
-    const borderCol = isDark ? "#1e293b" : "#e2e8f0";
-    const titleCol = isDark ? "#f8fafc" : "#0f172a";
-    const subCol = isDark ? "#94a3b8" : "#64748b";
-
-    listContainer.innerHTML = filtered.map((item, idx) => {
-      const t = item.tour;
-      const pDate = new Date(t.pickupTime);
-      const isTomorrow = pDate.getDate() === new Date(Date.now() + 24 * 3600 * 1000).getDate();
-      const isToday = pDate.getDate() === new Date().getDate();
-      const dateTag = isToday ? "Today" : isTomorrow ? "Tomorrow" : `${pDate.getMonth() + 1}/${pDate.getDate()}`;
-      const timeTag = pDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-      const stopsBadge = t.stops && t.stops.length > 2
-        ? `<span style="background:rgba(234,88,12,0.12); color:#ea580c; border:1px solid rgba(234,88,12,0.25); font-size:9px; font-weight:800; padding:1px 6px; border-radius:4px;">⚡ ${t.stops.length} Stops</span>`
-        : "";
-
-      let statusPillBg = isDark ? "#1e293b" : "#f1f5f9";
-      let statusPillCol = subCol;
-      let statusLabel = t.status || "Planned";
-
-      if (item.isDelayed) {
-        statusPillBg = "rgba(220,38,38,0.15)";
-        statusPillCol = "#dc2626";
-        statusLabel = "Delayed";
-      } else if (item.isInTransit) {
-        statusPillBg = "rgba(5,150,105,0.15)";
-        statusPillCol = "#059669";
-        statusLabel = "In Transit";
-      } else if (item.isUpcoming) {
-        statusPillBg = "rgba(2,132,199,0.15)";
-        statusPillCol = "#0284c7";
-        statusLabel = "Upcoming";
-      }
-
-      const cardPhase = item.isDelivered ? "history" : item.isInTransit ? "in_transit" : "upcoming";
-
-      return `
-        <div class="ud-tour-card" data-vrid="${t.vrid}" data-phase="${cardPhase}" style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:3px; box-shadow:var(--ud-card-shadow); cursor:pointer;" title="Click to locate ${t.vrid} in Amazon Relay">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="background:#ea580c; color:#ffffff; font-weight:900; font-size:9px; padding:1px 6px; border-radius:4px;">#${t.screenIndex || idx + 1}</span>
-              <span style="font-family:monospace; font-weight:900; color:#ea580c; font-size:12px;">${t.vrid}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:5px;">
-              <span style="font-size:9px; color:#0284c7; font-weight:800;">📍 Locate</span>
-              <span style="background:${statusPillBg}; color:${statusPillCol}; font-weight:800; font-size:9px; padding:2px 7px; border-radius:9999px; text-transform:uppercase;">● ${statusLabel}</span>
-            </div>
-          </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-top:2px;">
-            <span style="font-weight:800; color:${titleCol};">${t.originFacilityCode || t.originCity} ➔ ${t.destFacilityCode || t.destCity}</span>
-            <span style="color:#059669; font-weight:800;">${t.driverName || "Assigned Driver"}</span>
-          </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; color:${subCol}; font-size:10px; margin-top:2px;">
-            <span>📅 ${dateTag}, ${timeTag}</span>
-            <div style="display:flex; gap:5px; align-items:center;">
-              ${stopsBadge}
-              <span style="color:${subCol};">${t.equipment || "53' Trailer"}</span>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join("");
-
-    listContainer.querySelectorAll(".ud-tour-card").forEach((card) => {
       card.addEventListener("click", () => {
         const vrid = card.getAttribute("data-vrid");
         const phase = card.getAttribute("data-phase");
