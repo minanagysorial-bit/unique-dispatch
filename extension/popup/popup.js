@@ -54,6 +54,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const cleanPortalUrl = normalizePortalUrl(config.portalUrl || "https://www.uniquedispatch.com");
   portalUrlInput.value = cleanPortalUrl;
+  const popupOpenPortalLink = document.getElementById("popup-open-portal");
+  if (popupOpenPortalLink) popupOpenPortalLink.href = `${cleanPortalUrl}/portal`;
   apiKeyInput.value = config.apiKey || "ud_live_sync_8892f038c1a9";
   shiftSelect.value = config.currentShift || "morning";
   autoSyncToggle.checked = config.autoSyncEnabled !== false;
@@ -127,6 +129,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const alertSoundStyle = alertSoundSelect?.value || "soft_chime";
 
     portalUrlInput.value = portalUrl;
+    const popupOpenPortalLink = document.getElementById("popup-open-portal");
+    if (popupOpenPortalLink) popupOpenPortalLink.href = `${portalUrl}/portal`;
 
     await chrome.storage.local.set({
       portalUrl,

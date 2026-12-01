@@ -8,9 +8,9 @@
   "use strict";
 
   window.__ud_content_script_initialized = true;
-  window.__ud_version = "3.5.0";
+  window.__ud_version = "3.6.0";
 
-  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.5 Active in frame:", window.location.href);
+  console.log("🚚 [Unique Dispatch] Relay Ops Controller & CPT Engine v3.6 Active in frame:", window.location.href);
 
   const capturedApiToursMap = new Map();
   const masterToursMap = new Map();
@@ -1964,7 +1964,7 @@
           <span style="font-size:18px;">🚚</span>
           <div>
             <div style="font-weight:900; font-size:12px; color:#ea580c; letter-spacing:0.4px;">UNIQUE DISPATCH</div>
-            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Relay Ops Controller & CPT Engine v3.5</div>
+            <div style="font-size:9px; color:var(--ud-text-secondary); font-weight:600;">Action Center v3.6</div>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
@@ -2023,24 +2023,24 @@
           </div>
         </div>
 
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
           <button id="ud-settings-test-sound-btn" type="button" class="ud-btn-hover" style="flex:1; background:transparent; border:1px solid var(--ud-border-strong); color:var(--ud-text-primary); padding:5px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">🔊 Test Sound</button>
           <button id="ud-settings-save-btn" type="button" class="ud-btn-hover" style="flex:2; background:#ea580c; border:none; color:#ffffff; padding:5px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">💾 Save Preferences</button>
         </div>
+
+        <div style="display:flex; gap:6px; padding-top:8px; border-top:1px solid var(--ud-border);">
+          <button id="ud-expand-all-btn" type="button" class="ud-btn-hover" style="flex:1; background:transparent; border:1px solid var(--ud-border-strong); color:var(--ud-text-secondary); padding:4px 6px; border-radius:5px; font-size:9.5px; font-weight:700; cursor:pointer;" title="Expand all rows on Relay screen">📂 Expand Rows</button>
+          <button id="ud-replace-all-btn" type="button" class="ud-btn-hover" style="flex:1; background:transparent; border:1px solid var(--ud-border-strong); color:#0284c7; padding:4px 6px; border-radius:5px; font-size:9.5px; font-weight:700; cursor:pointer;" title="Replace all portal loads from current Relay view">🔄 Replace Portal Loads</button>
+        </div>
       </div>
 
-      <!-- Scrollable Main Content (Action-First Minimal Layout) -->
+      <!-- Scrollable Main Content (Action-Required Only Layout) -->
       <div id="ud-panel-scrollable" style="flex:1; overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:10px;">
         
         <!-- 1. Compact Operational Status Banner -->
         <div id="ud-ops-status-container"></div>
 
-        <!-- 2. Compact 1-Row Overview Strip (Replaces bulky 8-box grid & date bar) -->
-        <div id="ud-kpi-grid" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px;">
-          <!-- Populated dynamically in updateDockedSidebarUI -->
-        </div>
-
-        <!-- 3. Slim Sync Bar -->
+        <!-- 2. Slim Sync Bar -->
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--ud-surface); border:1px solid var(--ud-border); border-radius:8px; padding:7px 10px; box-shadow:var(--ud-card-shadow);">
           <div style="display:flex; flex-direction:column; gap:1px;">
             <span style="font-size:11px; color:var(--ud-text-primary); font-weight:700;">Auto-Sync: <b id="ud-header-countdown" style="color:#0284c7; font-family:monospace;">30:00</b></span>
@@ -2090,12 +2090,9 @@
       </div>
 
       <!-- Panel Footer -->
-      <div id="ud-panel-footer" style="background:var(--ud-header-bg); border-top:1px solid var(--ud-border); padding:8px 12px; display:flex; justify-content:space-between; align-items:center; font-size:10px; color:var(--ud-text-secondary);">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <button id="ud-expand-all-btn" class="ud-btn-hover" style="background:#ea580c; color:#ffffff; border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:800; cursor:pointer;" title="Expand all rows to reveal multi-stop sub-trips">📂 Expand All</button>
-          <button id="ud-replace-all-btn" class="ud-btn-hover" style="background:#0284c7; color:#fff; border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:800; cursor:pointer;" title="Replace all portal loads">🔄 Replace All</button>
-        </div>
-        <a id="ud-open-portal-link" href="${normalizePortalUrl(configuredPortalUrl)}/portal" target="_blank" style="color:#0284c7; text-decoration:none; font-weight:700;">Open Portal ↗</a>
+      <div id="ud-panel-footer" style="background:var(--ud-header-bg); border-top:1px solid var(--ud-border); padding:9px 14px; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--ud-text-secondary);">
+        <span style="font-weight:700; color:var(--ud-text-secondary);">Action Alerts Only</span>
+        <a id="ud-open-portal-link" href="${normalizePortalUrl(configuredPortalUrl)}/portal" target="_blank" style="color:#0284c7; text-decoration:none; font-weight:800;">Open Full Portal ↗</a>
       </div>
     `;
 
@@ -2395,44 +2392,14 @@
       } else {
         statusContainer.innerHTML = `
           <div style="background:rgba(5,150,105,0.1); border:1px solid rgba(5,150,105,0.3); border-radius:8px; padding:10px 12px; color:#059669;">
-            <div style="font-weight:900; font-size:12px;">🟢 Everything Under Control</div>
-            <div style="font-size:11px; color:#10b981; margin-top:3px;">${stats.plannedUpcoming} Upcoming • ${stats.inTransit} In Transit • Zero actions needed.</div>
+            <div style="font-weight:900; font-size:12.5px;">🟢 Everything Under Control</div>
+            <div style="font-size:11px; color:#059669; margin-top:2px;">Zero actions needed right now. All load details are synced to the Portal.</div>
           </div>
         `;
       }
     }
 
-    // 2. Compact 1-Row Overview Strip (Action, Transit, Upcoming, Total)
-    const kpiGrid = document.getElementById("ud-kpi-grid");
-    if (kpiGrid) {
-      const isDark = currentTheme === "dark";
-      const cardBg = isDark ? "#0f172a" : "#ffffff";
-      const borderCol = isDark ? "#1e293b" : "#e2e8f0";
-      const textCol = isDark ? "#f8fafc" : "#0f172a";
-      const subCol = isDark ? "#94a3b8" : "#64748b";
-      const actionColor = stats.actionRequired > 0 ? "#dc2626" : "#059669";
-
-      kpiGrid.innerHTML = `
-        <div style="background:${cardBg}; border:1px solid ${actionColor}; border-radius:7px; padding:6px 4px; text-align:center;">
-          <div style="font-size:16px; font-weight:900; color:${actionColor}; line-height:1.1;">${stats.actionRequired}</div>
-          <div style="font-size:9px; font-weight:800; color:${actionColor}; text-transform:uppercase; margin-top:2px;">Action</div>
-        </div>
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
-          <div style="font-size:16px; font-weight:900; color:#059669; line-height:1.1;">${stats.inTransit}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Transit</div>
-        </div>
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
-          <div style="font-size:16px; font-weight:900; color:#0284c7; line-height:1.1;">${stats.plannedUpcoming}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Upcoming</div>
-        </div>
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:7px; padding:6px 4px; text-align:center;">
-          <div style="font-size:16px; font-weight:900; color:${textCol}; line-height:1.1;">${stats.totalLoads}</div>
-          <div style="font-size:9px; font-weight:700; color:${subCol}; text-transform:uppercase; margin-top:2px;">Total</div>
-        </div>
-      `;
-    }
-
-    // 3. Launcher Badge
+    // 2. Launcher Badge
     const launcherStatus = document.getElementById("ud-launcher-status");
     if (launcherStatus) {
       if (stats.unacknowledgedAlerts > 0) {
