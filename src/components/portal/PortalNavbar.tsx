@@ -221,15 +221,15 @@ export default function PortalNavbar({
 
           <div className="hidden md:block h-6 w-px bg-slate-800" />
 
-          <div className="hidden md:flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-orange-600/20 text-orange-400 text-xs font-bold border border-orange-500/30 uppercase tracking-wider">
+          <div className="hidden xl:flex items-center gap-2 shrink-0">
+            <span className="px-2.5 py-0.5 rounded-full bg-orange-600/20 text-orange-400 text-xs font-bold border border-orange-500/30 uppercase tracking-wider whitespace-nowrap">
               Ops Portal v2.0
             </span>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="flex items-center space-x-1 sm:space-x-2">
+        <nav className="flex items-center space-x-1 sm:space-x-2 shrink-0">
           {navItems.map((item) => {
             if (!item.roles.includes(currentUser?.role || "dispatcher")) return null;
             const isActive = pathname === item.href;
@@ -239,7 +239,7 @@ export default function PortalNavbar({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
                   isActive
                     ? "bg-orange-600 text-white shadow-md shadow-orange-600/20"
                     : "text-slate-300 hover:bg-slate-800 hover:text-white"

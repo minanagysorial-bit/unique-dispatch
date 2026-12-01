@@ -5,6 +5,13 @@ import { parseSessionToken, PORTAL_SESSION_COOKIE } from "@/lib/auth-utils";
 
 export async function GET(req: Request) {
   try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
+    const session = token ? parseSessionToken(token) : null;
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || undefined;
     const shift = (searchParams.get("shift") as any) || undefined;
@@ -60,7 +67,11 @@ export async function POST(req: Request) {
     const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
     const session = token ? parseSessionToken(token) : null;
 
-    const actor = session ? { id: session.userId, name: session.name, role: session.role } : { id: "system", name: "Dispatcher Ops", role: "dispatcher" };
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const actor = { id: session.userId, name: session.name, role: session.role };
 
     const body = await req.json();
 

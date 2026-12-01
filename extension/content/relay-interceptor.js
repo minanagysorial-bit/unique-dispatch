@@ -426,27 +426,42 @@
     }
 
     // 4. Resolve Origin & Destination summary
+    const firstLeg = rawLegs.length > 0 ? rawLegs[0] : null;
+    const lastLeg = rawLegs.length > 0 ? rawLegs[rawLegs.length - 1] : null;
+    const firstRawStop = rawStops.length > 0 ? rawStops[0] : null;
+    const lastRawStop = rawStops.length > 0 ? rawStops[rawStops.length - 1] : null;
+
     let originCity = item.originCity || (normalizedStops[0] && normalizedStops[0].city) || item.originFacilityCode || "";
     let originState = item.originState || (normalizedStops[0] && normalizedStops[0].state) || "US";
     let originFacility = item.originFacilityCode || (normalizedStops[0] && normalizedStops[0].facilityCode) || "";
-    let pickupTime =
+    const rawPickupTime =
       item.pickupTime ||
       item.startTime ||
       item.scheduledStartTime ||
+      item.scheduledDepartureTime ||
       item.startDate ||
-      (normalizedStops[0] && normalizedStops[0].appointmentTime) ||
+      firstLeg?.plannedDepartureTime ||
+      firstLeg?.departureTime ||
+      firstLeg?.startTime ||
+      firstRawStop?.plannedDepartureTime ||
+      firstRawStop?.plannedArrivalTime ||
       "";
 
     const lastStop = normalizedStops.length > 0 ? normalizedStops[normalizedStops.length - 1] : null;
     let destCity = item.destCity || (lastStop && lastStop.city) || item.destFacilityCode || "";
     let destState = item.destState || (lastStop && lastStop.state) || "US";
     let destFacility = item.destFacilityCode || (lastStop && lastStop.facilityCode) || "";
-    let deliveryTime =
+    const rawDeliveryTime =
       item.deliveryTime ||
       item.endTime ||
       item.scheduledEndTime ||
+      item.scheduledArrivalTime ||
       item.endDate ||
-      (lastStop && lastStop.appointmentTime) ||
+      lastLeg?.plannedArrivalTime ||
+      lastLeg?.arrivalTime ||
+      lastLeg?.endTime ||
+      lastRawStop?.plannedArrivalTime ||
+      lastRawStop?.plannedDepartureTime ||
       "";
 
     // Anti-pollution: Never emit empty API fragments with dummy locations
@@ -457,8 +472,10 @@
     if (!originCity) originCity = originFacility || "Origin Facility";
     if (!destCity) destCity = destFacility || "Destination Facility";
 
-    pickupTime = normalizeDate(pickupTime, 2);
-    deliveryTime = normalizeDate(deliveryTime, 16);
+    const hasAuthenticPickupTime = Boolean(rawPickupTime);
+    const hasAuthenticDeliveryTime = Boolean(rawDeliveryTime);
+    const pickupTime = rawPickupTime ? normalizeDate(rawPickupTime, 2) : "";
+    const deliveryTime = rawDeliveryTime ? normalizeDate(rawDeliveryTime, 16) : "";
 
     // 5. Equipment
     const rawEquipment =
@@ -518,11 +535,13 @@
       originCity,
       originState,
       originFacilityCode: originFacility || undefined,
-      pickupTime,
+      pickupTime: pickupTime || undefined,
+      hasAuthenticPickupTime,
       destCity,
       destState,
       destFacilityCode: destFacility || undefined,
-      deliveryTime,
+      deliveryTime: deliveryTime || undefined,
+      hasAuthenticDeliveryTime,
       stops: normalizedStops.length > 0 ? normalizedStops : undefined,
       subTrips: normalizedSubTrips.length > 0 ? normalizedSubTrips : undefined,
       subTripsCount: normalizedSubTrips.length > 0 ? normalizedSubTrips.length : undefined,

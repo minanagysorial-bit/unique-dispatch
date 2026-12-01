@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { portalDb } from "@/lib/portal-db";
-import { DEFAULT_API_KEY, PORTAL_API_KEY_HEADER } from "@/lib/auth-utils";
+import {
+  DEFAULT_API_KEY,
+  PORTAL_API_KEY_HEADER,
+  PORTAL_SESSION_COOKIE,
+  parseSessionToken,
+} from "@/lib/auth-utils";
 import { BatchSyncPayload } from "@/lib/portal-types";
 
 const corsHeaders = {
@@ -70,10 +76,18 @@ export async function POST(req: Request) {
     const bodyApiKey = payload?.apiKey || "";
     const apiKey = authHeader.replace(/^Bearer\s+/i, "") || customKeyHeader || bodyApiKey;
 
-    // Validate API Key (configured in env or default master key)
+    // Validate API Key OR authenticated portal session cookie (allows portal UI "Clear Board")
     const validKey = process.env.SYNC_API_KEY || DEFAULT_API_KEY;
+    const hasValidApiKey = Boolean(apiKey && (apiKey === validKey || apiKey === DEFAULT_API_KEY));
 
-    if (!apiKey || (apiKey !== validKey && apiKey !== DEFAULT_API_KEY)) {
+    let portalSession = null;
+    if (!hasValidApiKey) {
+      const cookieStore = await cookies();
+      const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
+      portalSession = token ? parseSessionToken(token) : null;
+    }
+
+    if (!hasValidApiKey && !portalSession) {
       return NextResponse.json(
         { error: "Unauthorized: Invalid or missing API Key for Amazon Relay Sync endpoint" },
         { status: 401, headers: corsHeaders }
@@ -82,7 +96,10 @@ export async function POST(req: Request) {
 
     // If explicit clear requested
     if (payload?.mode === "clear" || payload?.action === "clear") {
-      const result = portalDb.clearAllLoads({ id: "api-sync", name: "Relay Extension", role: "super_admin" });
+      const actor = portalSession
+        ? { id: portalSession.userId, name: portalSession.name, role: portalSession.role }
+        : { id: "api-sync", name: "Relay Extension", role: "super_admin" };
+      const result = portalDb.clearAllLoads(actor);
       return NextResponse.json(
         { success: true, message: `Purged ${result.deletedCount} loads from operations board.`, result },
         { headers: corsHeaders }

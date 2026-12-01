@@ -261,7 +261,7 @@ export default function LoadGridCard({
               title="Click when you have messaged the driver - dismisses this alert immediately and stamps your name"
             >
               <Check className="w-3 h-3 text-emerald-400" />
-              <span>✓ تأكيد الإرسال</span>
+              <span>Mark Sent</span>
             </button>
             <button
               type="button"
@@ -289,7 +289,7 @@ export default function LoadGridCard({
               title="Click when you have messaged the driver - dismisses this alert immediately and stamps your name"
             >
               <Check className="w-3 h-3 text-emerald-600" />
-              <span>✓ تأكيد الإرسال</span>
+              <span>Mark Sent</span>
             </button>
             <button
               type="button"
@@ -576,7 +576,7 @@ export default function LoadGridCard({
               <p className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1 pt-0.5">
                 <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                 <span>
-                  تم الإرسال{load.pickupCheckinBy || load.dispatcherMessageSentBy ? ` بواسطة ${load.pickupCheckinBy || load.dispatcherMessageSentBy}` : ""}
+                  Sent{load.pickupCheckinBy || load.dispatcherMessageSentBy ? ` by ${load.pickupCheckinBy || load.dispatcherMessageSentBy}` : ""}
                   {msgSentTimeFormatted ? ` (${msgSentTimeFormatted})` : ""}
                 </span>
               </p>
@@ -621,8 +621,8 @@ export default function LoadGridCard({
             }`}
             title={
               isMsgSent
-                ? `تم الإرسال${load.pickupCheckinBy || load.dispatcherMessageSentBy ? ` بواسطة ${load.pickupCheckinBy || load.dispatcherMessageSentBy}` : ""}${msgSentTimeFormatted ? ` (${msgSentTimeFormatted})` : ""}. اضغط للتغيير.`
-                : "اضغط لتسجيل إرسال الرسالة للسائق"
+                ? `Sent${load.pickupCheckinBy || load.dispatcherMessageSentBy ? ` by ${load.pickupCheckinBy || load.dispatcherMessageSentBy}` : ""}${msgSentTimeFormatted ? ` (${msgSentTimeFormatted})` : ""}. Click to toggle.`
+                : "Click to mark driver message as sent"
             }
           >
             <CheckCircle2 className={`w-3.5 h-3.5 ${isMsgSent ? "text-white" : "text-emerald-600"}`} />
@@ -630,7 +630,7 @@ export default function LoadGridCard({
               {isTogglingMessage
                 ? "..."
                 : isMsgSent
-                ? `✓ تم الإرسال${load.pickupCheckinBy ? ` (${load.pickupCheckinBy})` : ""}`
+                ? `✓ Sent${load.pickupCheckinBy ? ` (${load.pickupCheckinBy})` : ""}`
                 : "Msg Sent"}
             </span>
           </button>

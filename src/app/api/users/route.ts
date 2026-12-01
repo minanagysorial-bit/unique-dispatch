@@ -8,7 +8,15 @@ export async function GET() {
     const cookieStore = await cookies();
     const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
     const session = token ? parseSessionToken(token) : null;
-    const isSuperAdmin = session?.role === "super_admin";
+
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (session.role !== "super_admin") {
+      return NextResponse.json({ error: "Forbidden: Super Admin access required" }, { status: 403 });
+    }
+
+    const isSuperAdmin = session.role === "super_admin";
 
     const users = portalDb.getUsers();
 

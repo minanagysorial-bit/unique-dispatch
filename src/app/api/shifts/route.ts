@@ -5,6 +5,14 @@ import { parseSessionToken, PORTAL_SESSION_COOKIE } from "@/lib/auth-utils";
 
 export async function GET() {
   try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(PORTAL_SESSION_COOKIE)?.value;
+    const session = token ? parseSessionToken(token) : null;
+
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const shifts = portalDb.getShifts();
     return NextResponse.json({ shifts });
   } catch (error) {

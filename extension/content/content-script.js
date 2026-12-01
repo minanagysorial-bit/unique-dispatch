@@ -53,7 +53,63 @@
   let deliveryAlertMinutes = 30; // Default 30 minutes
   let alertSoundStyle = "soft_chime"; // 'soft_chime' | 'gentle_bell' | 'classic_siren'
   let alertVolume = 0.14; // Gentle default volume (0.05 - 0.5)
+  let configuredPortalUrl = "https://www.uniquedispatch.com";
   let isSettingsOpen = false;
+
+  function normalizePortalUrl(rawUrl) {
+    let url = (rawUrl || "https://www.uniquedispatch.com").trim();
+    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+      url = (url.includes("localhost") || url.startsWith("127.0.0.1")) ? `http://${url}` : `https://${url}`;
+    }
+    if (url.startsWith("http://") && !url.includes("localhost") && !url.includes("127.0.0.1")) {
+      url = url.replace(/^http:\/\//i, "https://");
+    }
+    if (url.includes("uniquedispatch.com") && !url.includes("www.uniquedispatch.com")) {
+      url = url.replace("uniquedispatch.com", "www.uniquedispatch.com");
+    }
+    return url.replace(/\/$/, "");
+  }
+
+  function updateOpenPortalLink() {
+    const link = document.getElementById("ud-open-portal-link");
+    if (link) {
+      link.href = `${normalizePortalUrl(configuredPortalUrl)}/portal`;
+    }
+  }
+
+  function mergeTourSafely(existing, incoming) {
+    if (!existing) return incoming;
+    if (!incoming) return existing;
+    const validDriver = (name) => name && name !== "Assigned Driver";
+    return {
+      ...existing,
+      ...incoming,
+      status: incoming.status || existing.status,
+      driverName: validDriver(incoming.driverName) ? incoming.driverName : existing.driverName,
+      pickupTime:
+        incoming.hasAuthenticPickupTime !== false && incoming.pickupTime
+          ? incoming.pickupTime
+          : existing.pickupTime || incoming.pickupTime,
+      deliveryTime:
+        incoming.hasAuthenticDeliveryTime !== false && incoming.deliveryTime
+          ? incoming.deliveryTime
+          : existing.deliveryTime || incoming.deliveryTime,
+      rateUSD: incoming.rateUSD > 0 ? incoming.rateUSD : existing.rateUSD,
+      distanceMiles: incoming.distanceMiles || existing.distanceMiles,
+      originFacilityCode: incoming.originFacilityCode || existing.originFacilityCode,
+      destFacilityCode: incoming.destFacilityCode || existing.destFacilityCode,
+      stops:
+        incoming.stops && incoming.stops.length > (existing.stops ? existing.stops.length : 0)
+          ? incoming.stops
+          : existing.stops || incoming.stops,
+      totalStopsCount: Math.max(incoming.totalStopsCount || 0, existing.totalStopsCount || 0) || undefined,
+      subTrips:
+        incoming.subTrips && incoming.subTrips.length > (existing.subTrips ? existing.subTrips.length : 0)
+          ? incoming.subTrips
+          : existing.subTrips || incoming.subTrips,
+      subTripsCount: Math.max(incoming.subTripsCount || 0, existing.subTripsCount || 0) || undefined,
+    };
+  }
 
   function formatDurationShort(mins) {
     const m = Math.max(1, Math.round(Number(mins) || 0));
@@ -93,6 +149,7 @@
             "deliveryAlertMinutes",
             "alertSoundStyle",
             "alertVolume",
+            "portalUrl",
           ],
           (data) => {
             if (data && Array.isArray(data.udMasterToursPool) && data.udMasterToursPool.length > 0) {
@@ -119,6 +176,10 @@
             }
             if (data && typeof data.alertVolume === "number" && data.alertVolume >= 0.02 && data.alertVolume <= 0.6) {
               alertVolume = data.alertVolume;
+            }
+            if (data && typeof data.portalUrl === "string" && data.portalUrl.trim()) {
+              configuredPortalUrl = normalizePortalUrl(data.portalUrl);
+              updateOpenPortalLink();
             }
             if (data && typeof data.nextSyncTimestamp === "number" && data.nextSyncTimestamp > 0) {
               nextSyncTimestamp = data.nextSyncTimestamp;
@@ -181,6 +242,10 @@
         if (changes.autoSyncEnabled && typeof changes.autoSyncEnabled.newValue === "boolean") {
           autoSyncEnabled = changes.autoSyncEnabled.newValue;
         }
+        if (changes.portalUrl && typeof changes.portalUrl.newValue === "string") {
+          configuredPortalUrl = normalizePortalUrl(changes.portalUrl.newValue);
+          updateOpenPortalLink();
+        }
 
         if (needsUiRefresh && typeof updateDockedSidebarUI === "function") {
           updateDockedSidebarUI();
@@ -190,34 +255,23 @@
   } catch (e) {}
 
   // Master Tours Pool Persister: Merges with persistent storage so Upcoming & Transit NEVER overwrite each other
-  function persistMasterTours(triggerSync = false) {
+  function persistMasterTours(triggerSync = false, replacePool = false) {
     if (!isExtensionValid() || !chrome.storage || !chrome.storage.local) return;
     try {
       chrome.storage.local.get(["udMasterToursPool"], (data) => {
         const pool = new Map();
-        // 1. Keep all existing stored tours from any tab (Upcoming, Transit, History)
-        if (data && Array.isArray(data.udMasterToursPool)) {
+        // 1. Keep existing stored tours from other tabs unless replace_all requested
+        if (!replacePool && data && Array.isArray(data.udMasterToursPool)) {
           data.udMasterToursPool.forEach((t) => {
             if (t && t.vrid) pool.set(t.vrid, t);
           });
         }
-        // 2. Merge all current in-memory master tours (updating status, driver, stops)
+        // 2. Merge all current in-memory master tours cleanly
         masterToursMap.forEach((t, vrid) => {
-          if (pool.has(vrid)) {
-            const existing = pool.get(vrid);
-            pool.set(vrid, {
-              ...existing,
-              ...t,
-              status: t.status || existing.status,
-              driverName: (t.driverName && t.driverName !== "Assigned Driver") ? t.driverName : existing.driverName,
-              stops: (t.stops && t.stops.length > (existing.stops ? existing.stops.length : 0)) ? t.stops : existing.stops,
-              subTrips: (t.subTrips && t.subTrips.length > (existing.subTrips ? existing.subTrips.length : 0)) ? t.subTrips : existing.subTrips,
-            });
-          } else {
-            pool.set(vrid, t);
-          }
+          pool.set(vrid, mergeTourSafely(pool.get(vrid), t));
         });
         // 3. Keep in-memory master map fully aligned with the master pool
+        masterToursMap.clear();
         pool.forEach((t, vrid) => masterToursMap.set(vrid, t));
         latestOrderedTours = Array.from(masterToursMap.values());
 
@@ -231,7 +285,7 @@
           updateDockedSidebarUI();
         }
         if (triggerSync && latestOrderedTours.length > 0) {
-          extractAndSyncAll(false, "upsert");
+          extractAndSyncAll(false, replacePool ? "replace_all" : "upsert");
         }
       });
     } catch (e) {}
@@ -449,8 +503,7 @@
         const val = cleanCand((inp.value || inp.getAttribute("value") || "").trim());
         if (!isBadDriver(val)) {
           const m =
-            val.match(/\b([A-Za-z]\.\s*[A-Za-z]+(?:-[A-Za-z]+)?)\b/) ||
-            val.match(/\b([A-Za-z]\.\s*[A-Za-z]{2,20})\b/) ||
+            val.match(/\b([A-Z]\.\s*[A-Za-z]{2,}(?:-[A-Za-z]+)?)\b/) ||
             val.match(/\b([A-Za-z][a-z]{1,15}\s+[A-Za-z][a-z]{1,15})\b/);
           if (m && !isBadDriver(m[1])) return cleanCand(m[1]);
           if (/^[A-Za-z\s\.\-]{3,30}$/.test(val) && !isBadDriver(val)) return val;
@@ -477,8 +530,7 @@
         const bText = cleanCand((btn.innerText || btn.textContent || "").trim());
         if (!isBadDriver(bText)) {
           const m =
-            bText.match(/\b([A-Za-z]\.\s*[A-Za-z]+(?:-[A-Za-z]+)?)\b/) ||
-            bText.match(/\b([A-Za-z]\.\s*[A-Za-z]{2,20})\b/) ||
+            bText.match(/\b([A-Z]\.\s*[A-Za-z]{2,}(?:-[A-Za-z]+)?)\b/) ||
             bText.match(/\b([A-Za-z][a-z]{1,15}\s+[A-Za-z][a-z]{1,15})\b/);
           if (m && !isBadDriver(m[1])) return cleanCand(m[1]);
           if (/^[A-Za-z\s\.\-]{3,30}$/.test(bText) && !isBadDriver(bText)) return bText;
@@ -492,8 +544,7 @@
           const cText = cleanCand((cells[c].innerText || cells[c].textContent || "").trim());
           if (isBadDriver(cText)) continue;
           const dMatch =
-            cText.match(/\b([A-Za-z]\.\s*[A-Za-z]+(?:-[A-Za-z]+)?)\b/) ||
-            cText.match(/\b([A-Za-z]\.\s*[A-Za-z]{2,20})\b/) ||
+            cText.match(/\b([A-Z]\.\s*[A-Za-z]{2,}(?:-[A-Za-z]+)?)\b/) ||
             cText.match(/\b([A-Za-z][a-z]{1,15}\s+[A-Za-z][a-z]{1,15})\b/);
           if (dMatch && !isBadDriver(dMatch[1])) {
             return cleanCand(dMatch[1]);
@@ -502,11 +553,9 @@
       }
     }
 
-    // 2. Pre-process spaced text to split glued text (e.g. "UIIA_MCF. Sanchez" -> "UIIA_MC F. Sanchez")
-    const spaced = (text || "").replace(/([A-Za-z0-9_])([A-Za-z]\.\s*)/g, "$1 $2");
-    const nameMatch =
-      spaced.match(/\b([A-Za-z]\.\s*[A-Za-z]+(?:-[A-Za-z]+)?)\b/) ||
-      spaced.match(/\b([A-Za-z]\.\s*[A-Za-z]{2,20})\b/);
+    // 2. Pre-process spaced text ONLY before uppercase initial (prevents "Phone. Call" -> "e. Call")
+    const spaced = (text || "").replace(/([A-Za-z0-9_])([A-Z]\.\s*)/g, "$1 $2");
+    const nameMatch = spaced.match(/\b([A-Z]\.\s*[A-Za-z]{2,20}(?:-[A-Za-z]+)?)\b/);
     if (nameMatch && nameMatch[1]) {
       const cand = cleanCand(nameMatch[1]);
       if (!isBadDriver(cand)) {
@@ -901,7 +950,7 @@
   }
 
   // 5. Targeted Screen Scanner strictly preserving vertical top-to-bottom Relay Screen Order
-  function scanDomForTours() {
+  function scanDomForTours(options = {}) {
     const foundTours = [];
     const seenIds = new Set();
     let currentScreenIndex = 0;
@@ -1218,25 +1267,18 @@
       }
 
       if (masterToursMap.has(tour.vrid)) {
-        const existing = masterToursMap.get(tour.vrid);
-        masterToursMap.set(tour.vrid, {
-          ...existing,
-          ...tour,
-          driverName: (tour.driverName && tour.driverName !== "Assigned Driver") ? tour.driverName : existing.driverName,
-          stops: (tour.stops && tour.stops.length > (existing.stops ? existing.stops.length : 0)) ? tour.stops : existing.stops,
-          subTrips: (tour.subTrips && tour.subTrips.length > (existing.subTrips ? existing.subTrips.length : 0)) ? tour.subTrips : existing.subTrips,
-        });
+        masterToursMap.set(tour.vrid, mergeTourSafely(masterToursMap.get(tour.vrid), tour));
       } else {
         masterToursMap.set(tour.vrid, tour);
       }
     });
 
-    // 7. Also merge any captured API tours
+    // 7. Also merge any captured API tours safely (never overwrite DOM driver/timestamps with fallback data)
     if (capturedApiToursMap.size > 0) {
       capturedApiToursMap.forEach((apiTour, vrid) => {
         if (apiTour && vrid) {
           if (masterToursMap.has(vrid)) {
-            masterToursMap.set(vrid, { ...masterToursMap.get(vrid), ...apiTour });
+            masterToursMap.set(vrid, mergeTourSafely(masterToursMap.get(vrid), apiTour));
           } else if (!requireBlockTours || vrid.startsWith("B-")) {
             apiTour.screenIndex = currentScreenIndex++;
             masterToursMap.set(vrid, apiTour);
@@ -1247,7 +1289,7 @@
 
     // 8. Compile ordered tours from master map (Always preserves both Upcoming & In Transit)
     latestOrderedTours = Array.from(masterToursMap.values());
-    persistMasterTours(false);
+    persistMasterTours(false, Boolean(options?.replacePool));
 
     return latestOrderedTours;
   }
@@ -2053,7 +2095,7 @@
           <button id="ud-expand-all-btn" class="ud-btn-hover" style="background:#ea580c; color:#ffffff; border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:800; cursor:pointer;" title="Expand all rows to reveal multi-stop sub-trips">📂 Expand All</button>
           <button id="ud-replace-all-btn" class="ud-btn-hover" style="background:#0284c7; color:#fff; border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:800; cursor:pointer;" title="Replace all portal loads">🔄 Replace All</button>
         </div>
-        <a href="https://www.uniquedispatch.com/portal" target="_blank" style="color:#0284c7; text-decoration:none; font-weight:700;">Open Portal ↗</a>
+        <a id="ud-open-portal-link" href="${normalizePortalUrl(configuredPortalUrl)}/portal" target="_blank" style="color:#0284c7; text-decoration:none; font-weight:700;">Open Portal ↗</a>
       </div>
     `;
 
@@ -2748,24 +2790,36 @@
     if (isSyncing) return;
     isSyncing = true;
 
-    if (mode === "replace_all") {
-      capturedApiToursMap.clear();
+    const replacePool = mode === "replace_all";
+    if (replacePool) {
       masterToursMap.clear();
+      try {
+        if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ udMasterToursPool: [] });
+        }
+      } catch (e) {}
     }
 
-    const tours = scanDomForTours();
+    const tours = scanDomForTours({ replacePool });
     evaluateTourPriorities(tours);
     updateDockedSidebarUI();
 
     if (tours.length === 0) {
       isSyncing = false;
       if (isManual) {
-        showToast("ℹ️ No active Relay tours found on screen. Open https://relay.amazon.com/trips");
+        showToast("ℹ️ No active Relay tours found on screen. Open https://relay.amazon.com/tours");
       }
       return;
     }
 
-    dispatchToursToBackground(tours, isManual, mode);
+    // Ensure every payload tour carries valid ISO timestamps before backend sync
+    const sanitizedTours = tours.map((t) => ({
+      ...t,
+      pickupTime: t.pickupTime || new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
+      deliveryTime: t.deliveryTime || new Date(Date.now() + 16 * 3600 * 1000).toISOString(),
+    }));
+
+    dispatchToursToBackground(sanitizedTours, isManual, mode);
   }
 
   function dispatchToursToBackground(tours, isManual = false, mode = "upsert") {
