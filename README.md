@@ -11,7 +11,6 @@ Fully optimized for **1-click deployment on Vercel** and structured for **Payone
 - **Company Name:** Unique Dispatch
 - **Primary Dispatch Email:** `uniquedispatchh@gmail.com`
 - **US Direct Dispatch Line:** `+1 (332) 244-5532`
-- **Support & WhatsApp Line:** `+20 1223306831`
 
 ---
 

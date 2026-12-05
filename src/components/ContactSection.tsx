@@ -9,7 +9,6 @@ import {
   Send,
   CheckCircle2,
   ExternalLink,
-  MessageSquare,
   AlertCircle,
 } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/constants";
@@ -163,22 +162,8 @@ export default function ContactSection() {
                   <a href={`tel:${COMPANY_INFO.contacts.phoneUS.replace(/[^0-9+]/g, "")}`} className="text-xs sm:text-sm font-bold text-white hover:text-orange-400 block transition-colors">
                     {COMPANY_INFO.contacts.phoneUSDisplay} (US Direct)
                   </a>
-                  <a href={`tel:${COMPANY_INFO.contacts.phoneSupport.replace(/[^0-9+]/g, "")}`} className="text-xs text-slate-400 hover:text-orange-400 block transition-colors mt-0.5">
-                    {COMPANY_INFO.contacts.phoneSupportDisplay} (Support)
-                  </a>
                 </div>
               </div>
-
-              {/* WhatsApp Quick Link */}
-              <a
-                href={COMPANY_INFO.contacts.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow transition-colors active:scale-98"
-              >
-                <MessageSquare className="w-4 h-4" />
-                <span>Chat On WhatsApp (24/7)</span>
-              </a>
 
             </div>
 

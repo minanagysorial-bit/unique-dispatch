@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Phone, MessageSquare, ArrowUp, X, Sparkles } from "lucide-react";
+import { Phone, ArrowUp, X } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/constants";
 
 export default function FloatingContactWidget() {
@@ -71,23 +71,6 @@ export default function FloatingContactWidget() {
           <div className="hidden sm:block text-left pr-1">
             <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Direct US Line</p>
             <p className="text-xs font-black text-white">{COMPANY_INFO.contacts.phoneUSDisplay}</p>
-          </div>
-        </a>
-
-        {/* WhatsApp Direct Chat Button */}
-        <a
-          href={COMPANY_INFO.contacts.whatsappUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 rounded-full shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 border border-emerald-400/40"
-          title="Chat with Dispatcher on WhatsApp"
-        >
-          <div className="w-8 h-8 rounded-full bg-emerald-700 group-hover:bg-emerald-600 flex items-center justify-center text-white shrink-0 transition-colors shadow-sm">
-            <MessageSquare className="w-4 h-4" />
-          </div>
-          <div className="hidden sm:block text-left pr-1">
-            <p className="text-[10px] text-emerald-100 uppercase tracking-wider font-bold">Instant Chat</p>
-            <p className="text-xs font-black text-white">WhatsApp 24/7</p>
           </div>
         </a>
 

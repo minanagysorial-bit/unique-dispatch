@@ -129,12 +129,6 @@ export default function Footer() {
                 </a>
               </p>
               <p>
-                <strong className="text-white">Support: </strong>
-                <a href={`tel:${COMPANY_INFO.contacts.phoneSupport.replace(/[^0-9+]/g, "")}`} className="text-orange-400 hover:underline">
-                  {COMPANY_INFO.contacts.phoneSupportDisplay}
-                </a>
-              </p>
-              <p>
                 <strong className="text-white">Email: </strong>
                 <a href="mailto:uniquedispatchh@gmail.com" className="text-orange-400 hover:underline">
                   uniquedispatchh@gmail.com
