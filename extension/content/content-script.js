@@ -82,10 +82,24 @@
     if (!existing) return incoming;
     if (!incoming) return existing;
     const validDriver = (name) => name && name !== "Assigned Driver";
+
+    // Prevent generic "upcoming" defaults from overwriting confirmed in_transit/delayed/delivered phase
+    const rankStatus = (st) => {
+      const s = String(st || "upcoming").toLowerCase();
+      if (s === "cancelled" || s === "delivered" || s === "completed") return 4;
+      if (s === "delayed") return 3;
+      if (s === "in_transit" || s === "at_pickup" || s === "at_delivery") return 2;
+      return 1; // upcoming
+    };
+    const mergedStatus =
+      rankStatus(incoming.status) >= rankStatus(existing.status)
+        ? incoming.status || existing.status
+        : existing.status;
+
     return {
       ...existing,
       ...incoming,
-      status: incoming.status || existing.status,
+      status: mergedStatus,
       driverName: validDriver(incoming.driverName) ? incoming.driverName : existing.driverName,
       pickupTime:
         incoming.hasAuthenticPickupTime !== false && incoming.pickupTime
@@ -133,6 +147,7 @@
     }
   }
 
+  let storageHydrated = false;
   // Unified asynchronous storage loader
   const storageReadyPromise = new Promise((resolve) => {
     try {
@@ -155,13 +170,14 @@
           (data) => {
             if (data && Array.isArray(data.udMasterToursPool) && data.udMasterToursPool.length > 0) {
               data.udMasterToursPool.forEach((t) => {
-                if (t && t.vrid) masterToursMap.set(t.vrid, t);
+                if (t && t.vrid) masterToursMap.set(t.vrid, mergeTourSafely(masterToursMap.get(t.vrid), t));
               });
               latestOrderedTours = Array.from(masterToursMap.values());
             }
             if (data && Array.isArray(data.acknowledgedAlertKeys)) {
               data.acknowledgedAlertKeys.forEach((k) => acknowledgedAlertKeys.add(k));
             }
+            storageHydrated = true;
             if (data && typeof data.sidebarCollapsed === "boolean") isSidebarCollapsed = data.sidebarCollapsed;
             if (data && typeof data.autoSyncEnabled === "boolean") autoSyncEnabled = data.autoSyncEnabled;
             if (data && (data.uiTheme === "light" || data.uiTheme === "dark")) currentTheme = data.uiTheme;
@@ -226,6 +242,10 @@
           }
         }
 
+        if (changes.acknowledgedAlertKeys && Array.isArray(changes.acknowledgedAlertKeys.newValue)) {
+          acknowledgedAlertKeys = new Set(changes.acknowledgedAlertKeys.newValue);
+          needsUiRefresh = true;
+        }
         if (changes.pickupAlertMinutes && typeof changes.pickupAlertMinutes.newValue === "number") {
           pickupAlertMinutes = changes.pickupAlertMinutes.newValue;
           needsUiRefresh = true;
@@ -276,7 +296,7 @@
         pool.forEach((t, vrid) => masterToursMap.set(vrid, t));
         latestOrderedTours = Array.from(masterToursMap.values());
 
-        // 4. Save combined pool
+        // 4. Save combined pool (always preserve already-loaded storage pool unless explicitly cleared)
         chrome.storage.local.set({
           udMasterToursPool: latestOrderedTours,
           lastDetectedTours: latestOrderedTours,
@@ -1804,7 +1824,10 @@
       historyLoads: historyCount,
     };
 
-    // Siren alarm rule: Continuous loud alarm while unacknowledged alerts exist
+    // Siren alarm rule: Never start alarm before acknowledgedAlertKeys has loaded from storage!
+    if (!storageHydrated) {
+      return { evaluated: evaluatedTourResults, stats: evaluatedStats };
+    }
     if (unacknowledgedAlertsCount > 0) {
       siren.start();
     } else {
@@ -1816,6 +1839,13 @@
 
   function acknowledgeAlert(alertKey) {
     acknowledgedAlertKeys.add(alertKey);
+    // Also acknowledge the direct phase escalation sibling for this tour so an acknowledged check-in doesn't immediately re-alarm on page reload
+    const parts = String(alertKey).split("_");
+    const vrid = parts[0];
+    if (vrid) {
+      if (alertKey.endsWith("_pickup_3.5h")) acknowledgedAlertKeys.add(`${vrid}_late_pickup`);
+      if (alertKey.endsWith("_delivery_30m")) acknowledgedAlertKeys.add(`${vrid}_overdue_delivery`);
+    }
     try {
       if (isExtensionValid() && chrome.storage && chrome.storage.local) {
         chrome.storage.local.set({
@@ -1833,9 +1863,9 @@
 
     if (remainingUnack === 0) {
       siren.stop();
-      showToast("✓ Alert acknowledged. Siren silenced.");
+      showToast("✓ Alert marked seen & permanently silenced.");
     } else {
-      showToast(`✓ Alert acknowledged. (${remainingUnack} alert(s) remaining)`);
+      showToast(`✓ Marked seen. (${remainingUnack} unacknowledged alert(s) remaining)`);
     }
 
     updateDockedSidebarUI();
@@ -1889,10 +1919,27 @@
     if (!frame) {
       frame = document.createElement("iframe");
       frame.id = "ud-bg-tab-scanner";
-      frame.style.cssText = "position:fixed; top:-9999px; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none; border:none; z-index:-1;";
+      // Give iframe desktop dimensions off-screen so Cloudscape virtualized tables render all In-Transit / Upcoming rows
+      frame.style.cssText = "position:fixed; top:-10000px; left:-10000px; width:1280px; height:900px; opacity:0; pointer-events:none; border:none; z-index:-1;";
       document.body.appendChild(frame);
     }
     frame.src = targetPath;
+
+    // Fallback: if iframe doesn't reply within 4.5s (e.g. X-Frame-Options or slow load), still flush combined sync
+    if (syncAfter) {
+      setTimeout(() => {
+        if (pendingDualTabSync) {
+          const modeFallback = pendingDualTabMode || "upsert";
+          const manualFallback = pendingDualTabIsManual;
+          pendingDualTabSync = false;
+          pendingDualTabIsManual = false;
+          pendingDualTabMode = "upsert";
+          if (masterToursMap.size > 0) {
+            extractAndSyncAll(manualFallback, modeFallback, true);
+          }
+        }
+      }, 4500);
+    }
   }
 
   // If executing inside background sync iframe, scan and transmit to parent
@@ -2427,9 +2474,11 @@
       replaceBtn.addEventListener("click", () => {
         persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
         window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
-        showToast("🔄 Replacing all portal loads with live Relay data...");
+        showToast("🔄 Scanning Upcoming & In Transit before replacing portal loads...");
         expandAllRelayRows(false).then(() => {
-          extractAndSyncAll(true, "replace_all");
+          // Scan current tab cleanly first, then merge sister tab, THEN send replace_all so neither tab is lost!
+          masterToursMap.clear();
+          scanDomForTours({ replacePool: true });
           triggerAutonomousDualTabScan(true, true, "replace_all");
         });
       });
@@ -2516,11 +2565,19 @@
       });
     });
 
-    if (allAlerts.length === 0) {
+    const activeAlerts = allAlerts.filter((a) => !a.isAcknowledged);
+    const ackedAlerts = allAlerts.filter((a) => a.isAcknowledged);
+
+    if (activeAlerts.length === 0) {
+      const ackNote =
+        ackedAlerts.length > 0
+          ? `<div style="margin-top:8px; font-size:10px; color:var(--ud-text-secondary); font-weight:700;">✓ ${ackedAlerts.length} alert(s) marked as seen &amp; silenced.</div>`
+          : "";
       queue.innerHTML = `
         <div style="background:var(--ud-surface); border:1px dashed var(--ud-border-strong); border-radius:8px; padding:16px 12px; text-align:center;">
-          <div style="font-size:13px; font-weight:800; color:#059669;">✅ No Action Required Right Now</div>
-          <div style="font-size:11px; color:var(--ud-text-secondary); margin-top:4px; line-height:1.45;">All tracked Upcoming and In-Transit loads are outside alert thresholds. View full load lists in the Operations Portal.</div>
+          <div style="font-size:13px; font-weight:800; color:#059669;">✅ No Unread Actions Required</div>
+          <div style="font-size:11px; color:var(--ud-text-secondary); margin-top:4px; line-height:1.45;">All tracked Upcoming and In-Transit loads are handled. View all loads in the Operations Portal.</div>
+          ${ackNote}
         </div>
       `;
       return;
@@ -2531,11 +2588,11 @@
     queue.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
         <span style="font-size:12px; font-weight:900; color:#ea580c; text-transform:uppercase; letter-spacing:0.4px;">
-          Action Required (${allAlerts.length})
+          Action Required (${activeAlerts.length})
         </span>
         <span style="font-size:10px; color:var(--ud-text-secondary); font-weight:600;">Click card to locate on Relay</span>
       </div>
-    ` + allAlerts.map((alert) => {
+    ` + activeAlerts.map((alert) => {
       const isAck = alert.isAcknowledged;
       const borderCol = isAck ? (isDark ? "#334155" : "#e2e8f0") : alert.badgeColor;
       const bgCol = isAck ? (isDark ? "#0f172a" : "#ffffff") : alert.badgeBg;
@@ -3082,8 +3139,14 @@
       const isManualReq = request.isManual !== false;
       persistNextSyncTimestamp(Date.now() + SYNC_INTERVAL_MS);
       window.postMessage({ type: "UD_RESET_SISTER_THROTTLE" }, "*");
-      extractAndSyncAll(isManualReq, mode);
-      triggerAutonomousDualTabScan(true, isManualReq, mode);
+      if (mode === "replace_all") {
+        masterToursMap.clear();
+        scanDomForTours({ replacePool: true });
+        triggerAutonomousDualTabScan(true, isManualReq, "replace_all");
+      } else {
+        extractAndSyncAll(isManualReq, mode);
+        triggerAutonomousDualTabScan(true, isManualReq, mode);
+      }
       sendResponse({ status: "done", count: latestOrderedTours.length, tours: latestOrderedTours });
       return false;
     } else if (request.type === "GET_DETECTED_TOURS") {

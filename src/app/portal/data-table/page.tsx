@@ -26,6 +26,8 @@ import {
   AlertCircle,
   X,
   RefreshCw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 const STORAGE_KEY_ROWS = "unique_dispatch_daily_report_rows_v1";
@@ -81,6 +83,7 @@ export default function DataTablePage() {
   const [isDragging, setIsDragging] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [isFullScreen, setIsFullScreen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -353,23 +356,33 @@ export default function DataTablePage() {
         ))}
       </datalist>
 
-      <main className="flex-1 max-w-[1920px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
-        {/* Top Control Header & Multi-CSV Dropzone */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-600 text-white shadow-sm">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div>
-                  <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-                    Daily Report — Amazon Relay Data Table
-                  </h1>
-                  <p className="text-xs text-slate-500">
+      <main
+        className={
+          isFullScreen
+            ? "fixed inset-0 z-50 bg-white flex flex-col w-screen h-screen overflow-hidden"
+            : "flex-1 w-full px-2 sm:px-3 py-2 flex flex-col gap-2"
+        }
+      >
+        {/* Compact Full-Width Control Bar & Dropzone */}
+        <section
+          className={`bg-white border border-slate-200 shadow-sm ${
+            isFullScreen ? "rounded-none px-3 py-2 border-x-0 border-t-0" : "rounded-xl p-3 space-y-2.5"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-blue-600 text-white shadow-sm">
+                <FileSpreadsheet className="w-4 h-4" />
+              </div>
+              <div>
+                <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+                  Daily Report — Amazon Relay Data Table
+                </h1>
+                {!isFullScreen && rows.length === 0 && (
+                  <p className="text-[11px] text-slate-500">
                     Upload one or more Amazon Relay Trips CSV exports to auto-populate the report, fill manual selections (<span className="font-semibold text-slate-700">Truck, Pre/Post Trip, Fuel %, Comments</span>), and export styled Excel (.xlsx).
                   </p>
-                </div>
+                )}
               </div>
             </div>
 
@@ -458,11 +471,33 @@ export default function DataTablePage() {
                 )}
                 <span>Download Excel (.xlsx)</span>
               </button>
+
+              {rows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsFullScreen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-all"
+                  title={isFullScreen ? "Exit Full Screen" : "Expand Sheet to Full Screen"}
+                >
+                  {isFullScreen ? (
+                    <>
+                      <Minimize2 className="w-4 h-4" />
+                      <span>Exit Full Screen</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-4 h-4" />
+                      <span>Full Screen</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Drag & Drop Strip + Quick Stats */}
-          <div
+          {/* Drag & Drop Strip + Quick Stats (hidden in Full Screen for maximum spreadsheet height) */}
+          {!isFullScreen && (
+            <div
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragging(true);
@@ -552,9 +587,10 @@ export default function DataTablePage() {
                 </div>
               </>
             )}
-          </div>
+            </div>
+          )}
 
-          {uploadNotice && (
+          {uploadNotice && !isFullScreen && (
             <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
@@ -571,11 +607,19 @@ export default function DataTablePage() {
           )}
         </section>
 
-        {/* Daily Report Spreadsheet View Matching Exact Screenshot Layout */}
+        {/* Daily Report Spreadsheet View — Full-Width & Full-Height */}
         {rows.length > 0 && (
-          <section className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto max-h-[calc(100vh-280px)]">
-              <table className="w-full border-collapse text-[11px] leading-tight min-w-[1640px]">
+          <section
+            className={`bg-white border-slate-300 overflow-hidden flex-1 flex flex-col ${
+              isFullScreen ? "border-t rounded-none" : "rounded-xl border shadow-sm"
+            }`}
+          >
+            <div
+              className={`overflow-auto flex-1 ${
+                isFullScreen ? "h-full max-h-[calc(100vh-58px)]" : "h-[calc(100vh-195px)] min-h-[540px]"
+              }`}
+            >
+              <table className="w-full border-collapse text-[11.5px] leading-tight min-w-[1640px]">
                 <thead className="sticky top-0 z-20">
                   {/* Banner Row (A1:P1) */}
                   <tr>

@@ -511,11 +511,25 @@
       distanceMiles = Math.round(item.loadedDistance + (item.emptyDistance || 0));
     }
 
-    // 7. Status (Prioritize delay & cancellation over generic transit state)
+    // 7. Status (Prioritize delay & cancellation; check tripStage/stage/IN_PROGRESS/sourceUrl for In-Transit!)
     let status = "upcoming";
-    const rawStatus = String(
-      item.status || item.executionStatus || item.state || item.delayStatus || ""
-    ).toUpperCase();
+    const rawStatus = [
+      item.status,
+      item.executionStatus,
+      item.state,
+      item.tripStage,
+      item.stage,
+      item.tourStage,
+      item.executionStage,
+      item.lifecycleState,
+      item.delayStatus,
+      item.summary?.tripStage,
+      item.summary?.status,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toUpperCase();
+
     const hasDelayFlag = Boolean(
       item.isDelayed ||
         item.hasDelay ||
@@ -525,13 +539,25 @@
         rawStatus.includes("DISRUPT") ||
         (Array.isArray(normalizedSubTrips) && normalizedSubTrips.some((s) => s.hasDelay))
     );
+    const urlLower = (typeof window !== "undefined" ? window.location.href : "").toLowerCase();
+
     if (rawStatus.includes("CANCEL") || rawStatus.includes("VOID")) {
       status = "cancelled";
     } else if (hasDelayFlag) {
       status = "delayed";
     } else if (rawStatus.includes("COMPLET") || rawStatus.includes("DELIVER") || rawStatus.includes("FINISHED")) {
       status = "delivered";
-    } else if (rawStatus.includes("TRANSIT") || rawStatus.includes("EN_ROUTE") || rawStatus.includes("ACTIVE") || rawStatus.includes("ON_ROAD")) {
+    } else if (
+      rawStatus.includes("TRANSIT") ||
+      rawStatus.includes("IN_PROGRESS") ||
+      rawStatus.includes("IN PROGRESS") ||
+      rawStatus.includes("EN_ROUTE") ||
+      rawStatus.includes("ON_ROAD") ||
+      rawStatus.includes("STARTED") ||
+      rawStatus.includes("ACTIVE") ||
+      urlLower.includes("in-transit") ||
+      urlLower.includes("in_transit")
+    ) {
       status = "in_transit";
     }
 
@@ -625,6 +651,10 @@
     candidateList.forEach((raw) => {
       const tour = normalizeApiTour(raw);
       if (tour && tour.vrid && !seenIds.has(tour.vrid)) {
+        const srcLower = String(sourceUrl || "").toLowerCase();
+        if (tour.status === "upcoming" && (srcLower.includes("in-transit") || srcLower.includes("in_transit"))) {
+          tour.status = "in_transit";
+        }
         seenIds.add(tour.vrid);
         tour.screenIndex = normalized.length;
         normalized.push(tour);

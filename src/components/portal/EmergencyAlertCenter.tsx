@@ -32,6 +32,12 @@ interface EmergencyAlertCenterProps {
   onOpenMessage?: (load: Load) => void;
 }
 
+const ACK_CRITICAL_STORAGE_KEY = "ud_portal_ack_critical_v1";
+
+function getCriticalSignature(l: Load): string {
+  return `${l.vrid}|${l.status}|${l.alertReason || ""}`;
+}
+
 export default function EmergencyAlertCenter({
   criticalLoads,
   onSelectLoad,
@@ -40,20 +46,46 @@ export default function EmergencyAlertCenter({
 }: EmergencyAlertCenterProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeLoadIndex, setActiveLoadIndex] = useState(0);
-  const [hasAcknowledgedCurrent, setHasAcknowledgedCurrent] = useState(false);
+  const [hasAcknowledgedCurrent, setHasAcknowledgedCurrent] = useState(true);
   const [isSirenActive, setIsSirenActive] = useState(false);
   const [copiedVrid, setCopiedVrid] = useState(false);
 
   const count = criticalLoads.length;
   const currentLoad = criticalLoads[activeLoadIndex] || criticalLoads[0];
 
-  // Auto-open modal once if a new critical load emerges and not acknowledged yet
+  const markAllCriticalAcknowledged = () => {
+    setIsModalOpen(false);
+    setHasAcknowledgedCurrent(true);
+    try {
+      const existingRaw = localStorage.getItem(ACK_CRITICAL_STORAGE_KEY);
+      const existing: string[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const next = new Set(Array.isArray(existing) ? existing : []);
+      criticalLoads.forEach((l) => next.add(getCriticalSignature(l)));
+      localStorage.setItem(ACK_CRITICAL_STORAGE_KEY, JSON.stringify(Array.from(next).slice(-200)));
+    } catch {}
+  };
+
+  // Auto-open modal once ONLY if there is a brand-new critical load not yet acknowledged in localStorage
   useEffect(() => {
-    if (count > 0 && !hasAcknowledgedCurrent) {
-      setIsModalOpen(true);
-      playUrgentAlert();
+    if (count === 0) return;
+    try {
+      const existingRaw = localStorage.getItem(ACK_CRITICAL_STORAGE_KEY);
+      const ackSet = new Set<string>(existingRaw ? JSON.parse(existingRaw) : []);
+      const hasUnacked = criticalLoads.some((l) => !ackSet.has(getCriticalSignature(l)));
+      if (hasUnacked) {
+        setHasAcknowledgedCurrent(false);
+        setIsModalOpen(true);
+        playUrgentAlert();
+      } else {
+        setHasAcknowledgedCurrent(true);
+      }
+    } catch {
+      if (!hasAcknowledgedCurrent) {
+        setIsModalOpen(true);
+        playUrgentAlert();
+      }
     }
-  }, [count, hasAcknowledgedCurrent]);
+  }, [count, criticalLoads]);
 
   const handleToggleSiren = () => {
     if (!isSirenActive) {
@@ -184,10 +216,7 @@ export default function EmergencyAlertCenter({
                   <Volume2 className="w-5 h-5" />
                 </button>
                 <button
-                  onClick={() => {
-                    setIsModalOpen(false);
-                    setHasAcknowledgedCurrent(true);
-                  }}
+                  onClick={markAllCriticalAcknowledged}
                   className="p-2 rounded-xl bg-black/20 hover:bg-black/40 text-white/80 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -348,10 +377,7 @@ export default function EmergencyAlertCenter({
             {/* Modal Actions Footer */}
             <div className="p-4 sm:p-6 bg-slate-950 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
               <button
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setHasAcknowledgedCurrent(true);
-                }}
+                onClick={markAllCriticalAcknowledged}
                 className="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:text-white hover:bg-white/5 text-xs font-bold transition-colors"
               >
                 Acknowledge &amp; Minimize Alarm
