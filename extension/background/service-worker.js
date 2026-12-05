@@ -116,7 +116,74 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
+
+  if (message.type === "SCAN_SISTER_TAB") {
+    scanSisterRelayTabInBackground(message.targetUrl, sender?.tab?.id)
+      .then((res) => sendResponse({ success: true, ...res }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
 });
+
+/**
+ * Fallback Dual-Tab Scanner via Chrome Tabs API (works even when Amazon blocks same-origin iframes)
+ */
+async function scanSisterRelayTabInBackground(targetUrl, originTabId) {
+  if (!targetUrl) return { scanned: 0 };
+  const isSeekingTransit = /in[-_]transit/i.test(targetUrl);
+  const existingTabs = await chrome.tabs.query({
+    url: ["https://relay.amazon.com/*", "https://*.relay.amazon.com/*"],
+  });
+
+  // 1. Check if the sister tab is already open in Chrome
+  const openSister = existingTabs.find(
+    (t) =>
+      t.id &&
+      t.id !== originTabId &&
+      t.url &&
+      (isSeekingTransit ? /in[-_]transit/i.test(t.url) : /upcoming/i.test(t.url))
+  );
+
+  if (openSister && openSister.id) {
+    return new Promise((resolve) => {
+      chrome.tabs.sendMessage(openSister.id, { type: "GET_DETECTED_TOURS" }, (res) => {
+        const err = chrome.runtime.lastError;
+        resolve({ source: "open_tab", count: !err && res?.count ? res.count : 0, tours: res?.tours || [] });
+      });
+    });
+  }
+
+  // 2. Otherwise open a quiet inactive background tab briefly to read the sister tab's DOM & API, then close it
+  const bgTab = await chrome.tabs.create({ url: targetUrl, active: false });
+  if (!bgTab?.id) return { count: 0, tours: [] };
+
+  try {
+    await new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 6000);
+      const onUpdated = (tabId, changeInfo) => {
+        if (tabId === bgTab.id && changeInfo.status === "complete") {
+          chrome.tabs.onUpdated.removeListener(onUpdated);
+          clearTimeout(timeout);
+          setTimeout(resolve, 2500); // Allow Relay React table to hydrate
+        }
+      };
+      chrome.tabs.onUpdated.addListener(onUpdated);
+    });
+
+    const extracted = await new Promise((resolve) => {
+      chrome.tabs.sendMessage(bgTab.id, { type: "GET_DETECTED_TOURS" }, (res) => {
+        const err = chrome.runtime.lastError;
+        resolve(!err && res?.tours ? res.tours : []);
+      });
+    });
+
+    return { source: "bg_tab", count: extracted.length, tours: extracted };
+  } finally {
+    try {
+      await chrome.tabs.remove(bgTab.id);
+    } catch (e) {}
+  }
+}
 
 /**
  * Clear all loads on portal

@@ -30,6 +30,7 @@
   }
 
   let acknowledgedAlertKeys = new Set();
+  let chimedAlertKeys = new Set();
   let evaluatedTourResults = [];
   let evaluatedStats = {
     totalLoads: 0,
@@ -156,6 +157,7 @@
           [
             "udMasterToursPool",
             "acknowledgedAlertKeys",
+            "udChimedAlertKeys",
             "sidebarCollapsed",
             "autoSyncEnabled",
             "uiTheme",
@@ -176,6 +178,9 @@
             }
             if (data && Array.isArray(data.acknowledgedAlertKeys)) {
               data.acknowledgedAlertKeys.forEach((k) => acknowledgedAlertKeys.add(k));
+            }
+            if (data && Array.isArray(data.udChimedAlertKeys)) {
+              data.udChimedAlertKeys.forEach((k) => chimedAlertKeys.add(k));
             }
             storageHydrated = true;
             if (data && typeof data.sidebarCollapsed === "boolean") isSidebarCollapsed = data.sidebarCollapsed;
@@ -1496,6 +1501,7 @@
     }
 
     start() {
+      // One-shot non-looping notification burst: plays only when a NEW action alert triggers, never continuously forever
       if (this.isPlaying || this.isMuted || window.self !== window.top) return;
 
       if (!userGestureDetected) {
@@ -1516,14 +1522,12 @@
         this.pendingAlertAlarm = false;
         this.updatePendingUiBanner();
 
-        // Play first gentle chime immediately, then repeat calmly at spaced intervals
+        // Play clean 2-chime notification burst once, then stop automatically
         this.playPulse();
-        const intervalMs = alertSoundStyle === "gentle_bell" ? 6000 : alertSoundStyle === "classic_siren" ? 1800 : 4500;
-        if (this.timer) clearInterval(this.timer);
-        this.timer = setInterval(() => {
-          if (!this.isPlaying || !this.audioCtx || this.isMuted) return;
-          this.playPulse();
-        }, intervalMs);
+        setTimeout(() => {
+          if (!this.isMuted) this.playPulse();
+          this.isPlaying = false;
+        }, 1250);
       } catch (e) {
         this.isPlaying = false;
       }
@@ -1583,12 +1587,22 @@
 
   const siren = new SirenAudioEngine();
 
-  // Unlock AudioContext and trigger queued alarm on first user interaction anywhere
+  // Unlock AudioContext and trigger queued alarm once on first user interaction anywhere
   const unlockAudioOnGesture = () => {
     userGestureDetected = true;
     siren.init();
     if (siren.pendingAlertAlarm) {
       siren.start();
+      evaluatedTourResults.forEach((item) => {
+        item.alerts.forEach((a) => {
+          if (!a.isAcknowledged) chimedAlertKeys.add(a.key);
+        });
+      });
+      try {
+        if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ udChimedAlertKeys: Array.from(chimedAlertKeys).slice(-300) });
+        }
+      } catch (e) {}
     }
   };
 
@@ -1824,13 +1838,29 @@
       historyLoads: historyCount,
     };
 
-    // Siren alarm rule: Never start alarm before acknowledgedAlertKeys has loaded from storage!
+    // One-shot chime rule: Ring ONLY when a NEW unacknowledged action appears (never continuously forever!)
     if (!storageHydrated) {
       return { evaluated: evaluatedTourResults, stats: evaluatedStats };
     }
-    if (unacknowledgedAlertsCount > 0) {
+    const unackedKeys = [];
+    evaluatedTourResults.forEach((item) => {
+      item.alerts.forEach((a) => {
+        if (!a.isAcknowledged) unackedKeys.push(a.key);
+      });
+    });
+
+    const newlyTriggeredKeys = unackedKeys.filter((k) => !chimedAlertKeys.has(k));
+    if (newlyTriggeredKeys.length > 0) {
       siren.start();
-    } else {
+      if (userGestureDetected) {
+        newlyTriggeredKeys.forEach((k) => chimedAlertKeys.add(k));
+        try {
+          if (isExtensionValid() && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.set({ udChimedAlertKeys: Array.from(chimedAlertKeys).slice(-300) });
+          }
+        } catch (e) {}
+      }
+    } else if (unacknowledgedAlertsCount === 0) {
       siren.stop();
     }
 
@@ -1925,7 +1955,7 @@
     }
     frame.src = targetPath;
 
-    // Fallback: if iframe doesn't reply within 4.5s (e.g. X-Frame-Options or slow load), still flush combined sync
+    // Fallback: if iframe was blocked by X-Frame-Options or slow, use chrome.tabs background tab scan so BOTH Upcoming & In Transit sync!
     if (syncAfter) {
       setTimeout(() => {
         if (pendingDualTabSync) {
@@ -1934,11 +1964,36 @@
           pendingDualTabSync = false;
           pendingDualTabIsManual = false;
           pendingDualTabMode = "upsert";
+
+          const absTargetUrl = `${window.location.origin}${targetPath.split("?")[0]}`;
+          if (isExtensionValid() && chrome.runtime && chrome.runtime.sendMessage) {
+            try {
+              chrome.runtime.sendMessage(
+                { type: "SCAN_SISTER_TAB", targetUrl: absTargetUrl },
+                (res) => {
+                  const err = chrome.runtime.lastError;
+                  if (!err && res && Array.isArray(res.tours)) {
+                    res.tours.forEach((t) => {
+                      if (t && t.vrid) {
+                        masterToursMap.set(t.vrid, mergeTourSafely(masterToursMap.get(t.vrid), t));
+                      }
+                    });
+                    persistMasterTours(false);
+                  }
+                  if (masterToursMap.size > 0) {
+                    extractAndSyncAll(manualFallback, modeFallback, true);
+                  }
+                }
+              );
+              return;
+            } catch (e) {}
+          }
+
           if (masterToursMap.size > 0) {
             extractAndSyncAll(manualFallback, modeFallback, true);
           }
         }
-      }, 4500);
+      }, 4000);
     }
   }
 
