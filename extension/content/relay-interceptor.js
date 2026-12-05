@@ -541,6 +541,14 @@
     );
     const urlLower = (typeof window !== "undefined" ? window.location.href : "").toLowerCase();
 
+    const hasExplicitUpcoming =
+      rawStatus.includes("UPCOMING") ||
+      rawStatus.includes("NOT_STARTED") ||
+      rawStatus.includes("NOT STARTED") ||
+      rawStatus.includes("SCHEDULED") ||
+      rawStatus.includes("ASSIGNED") ||
+      rawStatus.includes("PLANNED");
+
     if (rawStatus.includes("CANCEL") || rawStatus.includes("VOID")) {
       status = "cancelled";
     } else if (hasDelayFlag) {
@@ -553,11 +561,13 @@
       rawStatus.includes("IN PROGRESS") ||
       rawStatus.includes("EN_ROUTE") ||
       rawStatus.includes("ON_ROAD") ||
-      rawStatus.includes("STARTED") ||
-      rawStatus.includes("ACTIVE") ||
-      urlLower.includes("in-transit") ||
-      urlLower.includes("in_transit")
+      /\bSTARTED\b/.test(rawStatus) ||
+      rawStatus.includes("ACTIVE")
     ) {
+      status = "in_transit";
+    } else if (hasExplicitUpcoming) {
+      status = "upcoming";
+    } else if (urlLower.includes("in-transit") || urlLower.includes("in_transit")) {
       status = "in_transit";
     }
 
